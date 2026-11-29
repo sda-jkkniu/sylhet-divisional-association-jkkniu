@@ -56,10 +56,13 @@ class Event(Base, UUIDMixin, TimestampMixin):
 
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     title_bn: Mapped[str | None] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
     description: Mapped[str | None] = mapped_column(Text)
+    description_bn: Mapped[str | None] = mapped_column(Text)
     event_date: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+    end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     location: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[EventStatus] = mapped_column(
         Enum(

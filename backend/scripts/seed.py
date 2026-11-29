@@ -438,8 +438,11 @@ def seed_mock_content(session: Session) -> dict[str, int]:
         {"title": "[MOCK] Sample Orientation Event"},
         {
             "title_bn": "[MOCK] নমুনা নবীনবরণ অনুষ্ঠান",
+            "slug": "mock-sample-orientation-event",
             "description": "[MOCK] Sample event for development testing only.",
+            "description_bn": "[MOCK] শুধু ডেভেলপমেন্ট পরীক্ষার জন্য নমুনা ইভেন্ট।",
             "event_date": datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc),
+            "end_time": datetime(2026, 12, 15, 13, 0, tzinfo=timezone.utc),
             "location": "[MOCK] JKKNIU Campus",
             "status": EventStatus.PUBLISHED,
             "registration_open": True,
