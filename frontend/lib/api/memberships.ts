@@ -4,10 +4,11 @@ Wraps the Phase 11 membership endpoints: list (with status
 filter and search), detail (documents + history), approve
 (returns the one-time temporary password), reject,
 under-review, renew, suspend, reactivate, expire-overdue,
-and private document download.
+and private document download. The public apply + status
+lookup live at the bottom (Phase 16 Step 1).
 */
 
-import { apiDownload, apiFetch, saveBlob } from "./client";
+import { apiDownload, apiFetch, apiUploadFile, saveBlob } from "./client";
 import type { AdminStudent } from "./students";
 
 export interface MembershipDocument {
@@ -135,4 +136,41 @@ export async function downloadDocument(
     `/api/v1/memberships/${membershipId}/documents/${document.id}`,
   );
   saveBlob(blob, document.file_name);
+}
+
+/**Public application-status lookup (Phase 16 Step 1).
+
+No login, no student details in the response — only the
+status and the review outcome for one application number.
+*/
+export interface ApplicationStatus {
+  application_id: string;
+  membership_number: string | null;
+  status: string;
+  applied_at: string;
+  reviewed_at: string | null;
+  rejection_reason: string | null;
+  valid_from: string | null;
+  valid_until: string | null;
+}
+
+export interface ApplyResponse {
+  id: string;
+  application_id: string;
+  membership_number: string | null;
+  status: string;
+  applied_at: string;
+}
+
+export function applyForMembership(form: FormData): Promise<ApplyResponse> {
+  return apiUploadFile<ApplyResponse>("/api/v1/memberships/apply", form);
+}
+
+export function getApplicationStatus(
+  applicationId: string,
+): Promise<ApplicationStatus> {
+  const search = new URLSearchParams({ application_id: applicationId });
+  return apiFetch<ApplicationStatus>(
+    `/api/v1/memberships/status?${search.toString()}`,
+  );
 }

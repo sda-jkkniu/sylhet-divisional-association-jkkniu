@@ -100,6 +100,8 @@ MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".webp"}
 APPLY_RATE_LIMIT = 5
 APPLY_RATE_WINDOW_SECONDS = 3600
+STATUS_RATE_LIMIT = 10
+STATUS_RATE_WINDOW_SECONDS = 3600
 MEMBERSHIP_TERM_DAYS = 365
 LIVE_STATUSES = (
     MembershipStatus.PENDING,
@@ -305,6 +307,8 @@ async def apply_for_membership(
     current_address: str | None = Form(default=None),
     permanent_address: str | None = Form(default=None),
     status: StudentStatus = Form(default=StudentStatus.CURRENT),
+    public_directory_consent: bool = Form(default=False),
+    profile_photo_consent: bool = Form(default=False),
     student_id_document: UploadFile = File(...),
     address_proof_document: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -380,9 +384,15 @@ async def apply_for_membership(
             current_address=(current_address or "").strip() or None,
             permanent_address=(permanent_address or "").strip() or None,
             status=status,
+            public_directory_consent=public_directory_consent,
+            profile_photo_consent=profile_photo_consent,
         )
         db.add(student)
         db.flush()
+    else:
+        # A returning applicant restates their OD-08 choices.
+        student.public_directory_consent = public_directory_consent
+        student.profile_photo_consent = profile_photo_consent
     live = (
         db.query(Membership)
         .filter(
@@ -489,6 +499,52 @@ def list_memberships(
         "limit": limit,
         "offset": offset,
         "items": [_membership_out(row, db, detail=False) for row in rows],
+    }
+
+
+@router.get("/status")
+def get_application_status(
+    request: Request,
+    application_id: str = Query(min_length=1, max_length=50),
+    db: Session = Depends(get_db),
+):
+    """Public application-status lookup (Phase 16 Step 1).
+
+    No login — anyone with the application number can check.
+    Only the status and review outcome are returned; no
+    student details (name, phone, email) ever leave here.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    check_rate_limit(
+        f"membership-status:{client_ip}",
+        STATUS_RATE_LIMIT,
+        STATUS_RATE_WINDOW_SECONDS,
+    )
+    membership = (
+        db.query(Membership)
+        .filter(
+            func.upper(func.btrim(Membership.application_id))
+            == application_id.strip().upper()
+        )
+        .first()
+    )
+    if membership is None:
+        raise HTTPException(status_code=404, detail="No application with this number.")
+    return {
+        "application_id": membership.application_id,
+        "membership_number": membership.membership_number,
+        "status": membership.status.value,
+        "applied_at": membership.applied_at.isoformat(),
+        "reviewed_at": (
+            membership.reviewed_at.isoformat() if membership.reviewed_at else None
+        ),
+        "rejection_reason": membership.rejection_reason,
+        "valid_from": (
+            membership.valid_from.isoformat() if membership.valid_from else None
+        ),
+        "valid_until": (
+            membership.valid_until.isoformat() if membership.valid_until else None
+        ),
     }
 
 

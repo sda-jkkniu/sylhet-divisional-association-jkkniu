@@ -577,6 +577,25 @@ real database connection (`pg_ctlcluster 16 main start`).
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
+## Public engagement (Phase 16 Step 1)
+
+- Public `GET /api/v1/memberships/status?application_id=...`
+  (no login, 10/hour/IP): returns status, application and
+  membership numbers, dates and rejection reason only —
+  no student details. The apply endpoint now also takes
+  the OD-08 consent fields (`public_directory_consent`,
+  `profile_photo_consent`) and stores them on the student
+  record (a returning applicant restates them on re-apply).
+- Frontend `/contact` (bilingual validation, success
+  confirmation), 5-step `/membership/apply` (personal,
+  academic, address, two mandatory documents <=5 MB,
+  OD-08 consents + review, application number shown on
+  success) and `/membership/status` (lookup by
+  application number, status labels in Bangla/English).
+- Frontend build lesson: a `const` used only in a type
+  position still counts as unused — delete it, don't
+  leave dead declarations.
+
 ## Hosted database (Neon, Phase 7 Step 3)
 
 Production database: Neon PostgreSQL (Free Tier, OD-03). The
