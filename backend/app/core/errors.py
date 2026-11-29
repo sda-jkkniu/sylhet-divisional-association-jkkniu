@@ -24,6 +24,7 @@ _STATUS_CODES = {
     409: "conflict",
     413: "payload_too_large",
     422: "validation_error",
+    423: "account_locked",
     429: "too_many_requests",
     500: "internal_error",
     503: "service_unavailable",
