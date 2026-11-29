@@ -53,3 +53,20 @@ export function changePasswordApi(
 export function meApi(): Promise<{ user: AuthUser }> {
   return apiFetch<{ user: AuthUser }>("/api/v1/auth/me");
 }
+
+export function forgotPasswordApi(email: string): Promise<{ detail: string }> {
+  return apiFetch<{ detail: string }>("/api/v1/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function resetPasswordApi(
+  token: string,
+  newPassword: string,
+): Promise<{ detail: string }> {
+  return apiFetch<{ detail: string }>("/api/v1/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, new_password: newPassword }),
+  });
+}

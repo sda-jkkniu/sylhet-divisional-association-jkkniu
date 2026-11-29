@@ -25,6 +25,7 @@ from app.core.audit import record_audit
 from app.core.uploads import (
     delete_upload,
     save_upload,
+    stored_url,
     validate_media,
 )
 from app.db.models.content import ContentStatus, News
@@ -333,11 +334,11 @@ async def upload_cover(
     media_type, suffix = validate_media(content, file.filename or "")
     if media_type != "photo":
         raise HTTPException(status_code=400, detail="The cover must be a photo.")
-    # Remove a previous cover stored under uploads/news/.
-    if article.cover_image_url and "/public/files/news/" in article.cover_image_url:
+    # Remove a previous cover (local file or Cloudinary asset).
+    if article.cover_image_url:
         delete_upload("news", article.id, Path(article.cover_image_url).name)
     filename = save_upload("news", article.id, content, suffix)
-    article.cover_image_url = f"/api/v1/public/files/news/{article.id}/{filename}"
+    article.cover_image_url = stored_url("news", article.id, filename)
     record_audit(
         db,
         "news.cover_uploaded",

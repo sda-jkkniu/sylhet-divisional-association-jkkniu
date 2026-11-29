@@ -424,3 +424,23 @@ def test_apply_stores_od08_consents(client, db):
     db.refresh(student)
     assert student.public_directory_consent is False
     assert student.profile_photo_consent is True
+
+
+def test_approve_sends_approval_email(client, db, monkeypatch):
+    """Phase 17 Step 1 — approve emails the temp password + login link."""
+    calls = []
+    monkeypatch.setattr(
+        memberships_module,
+        "send_email",
+        lambda to, subject, html: calls.append((to, subject, html)) or True,
+    )
+    resp = apply(client)
+    membership_id = resp.json()["id"]
+    login_as(client, db, "student_data_manager", "sdm@example.invalid")
+    resp = client.post(f"/api/v1/memberships/{membership_id}/approve")
+    assert resp.status_code == 200, resp.text
+    assert len(calls) == 1
+    assert calls[0][0] == "applicant-one@example.invalid"
+    assert resp.json()["temporary_password"] in calls[0][2]
+    assert "SDA-M-2026-0001" in calls[0][2]
+    assert "/login" in calls[0][2]

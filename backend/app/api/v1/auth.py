@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.audit import record_audit
 from app.core.config import get_settings
+from app.core.email import password_reset_email, send_email
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -392,6 +393,15 @@ def forgot_password(
         ip_address=_client_ip(request),
     )
     db.commit()
+    # Email the reset link (best-effort — a missing Resend key only
+    # logs a warning). In development the token is also returned so
+    # it can be delivered manually; in production it never leaves
+    # this function except inside the email.
+    reset_url = f"{settings.frontend_url}/reset-password?token={raw_token}"
+    send_email(
+        user.email,
+        *password_reset_email(name=user.full_name or user.email, reset_url=reset_url),
+    )
     if settings.environment == "development":
         # Development only — the token has no email route yet.
         return {"detail": message, "reset_token": raw_token}

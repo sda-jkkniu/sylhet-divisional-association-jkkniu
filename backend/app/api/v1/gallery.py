@@ -37,6 +37,7 @@ from app.core.uploads import (
     delete_upload,
     resolve_upload,
     save_upload,
+    stored_url,
     validate_media,
 )
 from app.db.models.content import (
@@ -357,7 +358,7 @@ async def upload_media(
         media_type=(
             GalleryMediaType.PHOTO if media_type == "photo" else GalleryMediaType.VIDEO
         ),
-        file_url=f"/api/v1/public/files/gallery/{album.id}/{filename}",
+        file_url=stored_url(KIND, album.id, filename),
         caption=_clean(caption_en),
         caption_bn=_clean(caption_bn),
         is_cover=is_cover,
