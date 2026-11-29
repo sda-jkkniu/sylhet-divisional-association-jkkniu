@@ -6,6 +6,7 @@ arrive in later steps/phases; this file only creates the app.
 
 from fastapi import FastAPI
 
+from app.api.v1.router import router as api_v1_router
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -15,6 +16,8 @@ app = FastAPI(
     version="0.1.0",
     description="Association Management System API for Sylhet Divisional Association – JKKNIU.",
 )
+
+app.include_router(api_v1_router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/", tags=["root"])
