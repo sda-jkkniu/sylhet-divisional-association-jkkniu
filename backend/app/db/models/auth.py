@@ -35,3 +35,25 @@ class RefreshToken(Base, UUIDMixin, TimestampMixin):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="refresh_tokens")
+
+
+class PasswordResetToken(Base, UUIDMixin, TimestampMixin):
+    """A single-use password reset token (hashed) belonging to a user.
+
+    Only the SHA-256 hash is stored — the raw token is handed to the
+    user once (by email in production; in development it is returned
+    by the forgot-password endpoint, see ``app/api/v1/auth.py``).
+    A token is valid for 1 hour and becomes unusable the moment it
+    is used (``used_at`` is set) or a newer token replaces it.
+    """
+
+    __tablename__ = "password_reset_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship(back_populates="password_reset_tokens")
