@@ -49,14 +49,18 @@ def test_unknown_route_uses_standard_error_format():
     assert body["error"]["details"] is None
 
 
-def test_future_routers_answer_not_implemented():
-    for path, name in [
-        ("/api/v1/students", "Student"),
-        ("/api/v1/memberships", "Membership"),
-        ("/api/v1/committees", "Committee"),
+def test_future_routers_require_login():
+    """Placeholder routers are gated by RBAC (Phase 8 Step 2).
+
+    Unauthenticated requests get 401. A logged-in user with the
+    matching ``*.view`` permission reaches the placeholder, which
+    answers 501 — that path is covered in test_auth.py.
+    """
+    for path in [
+        "/api/v1/students",
+        "/api/v1/memberships",
+        "/api/v1/committees",
     ]:
         response = client.get(path)
-        assert response.status_code == 501
-        body = response.json()
-        assert body["error"]["code"] == "not_implemented"
-        assert name in body["error"]["message"]
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "unauthorized"
