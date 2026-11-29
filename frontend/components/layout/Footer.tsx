@@ -38,7 +38,7 @@ export function Footer() {
     <footer className="bg-navy-dark text-white">
       <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-8 px-4 py-10 sm:grid-cols-2 md:px-6 lg:grid-cols-4">
         <div className="flex flex-col gap-3">
-          <Logo />
+          <Logo variant="light" />
           <p className="text-sm leading-relaxed text-white/80">
             {t.footerAboutText}
           </p>
