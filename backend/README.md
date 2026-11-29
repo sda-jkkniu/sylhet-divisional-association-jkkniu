@@ -294,6 +294,23 @@ real database connection (`pg_ctlcluster 16 main start`).
 - Every position/member change is audited
   (`committee_positions.created/updated/deleted`,
   `committee_members.assigned/position_changed/removed`).
+
+## Committee RBAC, public sync & audit (Phase 12 Step 3)
+
+- All committee write endpoints require `committees.manage`
+  (Super Admin, President, General Secretary); `Member` gets
+  403 and unauthenticated callers 401 (verified for all 9
+  write endpoints in `tests/test_committee_public_sync.py`).
+- The public committee shape now includes `committee_type`,
+  and `/public/home` prefers the current **Executive**
+  committee when an Advisory council is current at the same
+  time (per-type `is_current`). Public pages hide members
+  without `public_directory_consent` and deactivated
+  (`is_active=False`) students.
+- The audit trail is verified end to end: create archives the
+  previous same-type current committee
+  (`committees.current_changed`), rename writes
+  `committees.updated` with `old_value` -> `new_value`.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
