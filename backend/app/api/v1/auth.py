@@ -6,6 +6,9 @@
   already-rotated token is reuse and revokes every token of the user.
 - ``POST /auth/logout`` — revokes the refresh token, clears cookies.
 - ``GET /auth/me`` — the logged-in user.
+- ``POST /auth/forgot-password`` — requests a reset token (1 hour,
+  single-use, stored hashed). ``POST /auth/reset-password`` — resets
+  the password and revokes all refresh tokens.
 - ``POST /auth/change-password`` — revokes all refresh tokens, so
   every session must log in again.
 
@@ -33,10 +36,11 @@ from app.core.security import (
     decode_access_token,
     hash_password,
     hash_refresh_token,
+    hash_token,
     new_refresh_token,
     verify_password,
 )
-from app.db.models.auth import RefreshToken
+from app.db.models.auth import PasswordResetToken, RefreshToken
 from app.db.models.identity import User
 from app.db.session import get_db
 
@@ -59,6 +63,19 @@ class ChangePasswordRequest(BaseModel):
     """Change password — current password plus the new one."""
 
     current_password: str = Field(min_length=1, max_length=72)
+    new_password: str = Field(min_length=8, max_length=72)
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Request a password reset token for an email."""
+
+    email: str = Field(min_length=3, max_length=255)
+
+
+class ResetPasswordRequest(BaseModel):
+    """Reset the password with a token from forgot-password."""
+
+    token: str = Field(min_length=10, max_length=100)
     new_password: str = Field(min_length=8, max_length=72)
 
 
@@ -281,6 +298,92 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 def me(current_user: User = Depends(get_current_user)):
     """Return the logged-in user."""
     return {"user": _user_out(current_user)}
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Request a password reset token for an email.
+
+    Always returns the same generic message, so the response never
+    reveals whether an email has an account. The token itself is
+    stored hashed, valid for 1 hour, single-use. In development the
+    token is also returned in the response, so it can be delivered
+    manually — in production it must be delivered by email instead
+    (Phase 17); the endpoint never returns it there.
+    """
+    user = (
+        db.query(User)
+        .filter(func.lower(User.email) == payload.email.strip().lower())
+        .first()
+    )
+    message = (
+        "If an account exists for this email, " "a password reset link has been sent."
+    )
+    if user is None or not user.is_active:
+        return {"detail": message}
+    now = _now()
+    # A new request invalidates earlier unused tokens for this user.
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used_at.is_(None),
+    ).update({PasswordResetToken.used_at: now})
+    raw_token = new_refresh_token()
+    db.add(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_token),
+            expires_at=now + timedelta(minutes=settings.reset_token_expire_minutes),
+        )
+    )
+    record_audit(
+        db,
+        "auth.password_reset_requested",
+        user_id=user.id,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    if settings.environment == "development":
+        # Development only — the token has no email route yet.
+        return {"detail": message, "reset_token": raw_token}
+    return {"detail": message}
+
+
+@router.post("/reset-password")
+def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Reset the password with a forgot-password token.
+
+    The token is single-use and expires after 1 hour. A successful
+    reset also revokes every refresh token, so all other sessions
+    must log in again.
+    """
+    now = _now()
+    row = (
+        db.query(PasswordResetToken)
+        .filter(PasswordResetToken.token_hash == hash_token(payload.token))
+        .first()
+    )
+    if row is None or row.used_at is not None or row.expires_at <= now:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset token.")
+    user = row.user
+    row.used_at = now
+    user.password_hash = hash_password(payload.new_password)
+    user.failed_login_attempts = 0
+    user.last_failed_at = None
+    user.locked_until = None
+    _revoke_all_refresh_tokens(db, user.id)
+    record_audit(
+        db, "auth.password_reset", user_id=user.id, ip_address=_client_ip(request)
+    )
+    db.commit()
+    return {"detail": "Password has been reset. Please log in with your new password."}
 
 
 @router.post("/change-password")
