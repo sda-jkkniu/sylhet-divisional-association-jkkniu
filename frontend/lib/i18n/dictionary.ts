@@ -57,6 +57,23 @@ export const dictionary = {
       changingPassword: "পরিবর্তন হচ্ছে…",
       loginRequired: "এই পাতাটি দেখতে প্রথমে লগইন করুন।",
       goToLogin: "লগইনে যান",
+      forgotPassword: "পাসওয়ার্ড ভুলে গেছেন?",
+      forgotPasswordTitle: "পাসওয়ার্ড ভুলে গেছেন",
+      forgotPasswordDescription:
+        "আপনার অ্যাকাউন্টের ইমেইল লিখুন — রিসেট লিংক পাঠানো হবে।",
+      sendResetLink: "রিসেট লিংক পাঠান",
+      sendingResetLink: "পাঠানো হচ্ছে…",
+      forgotPasswordSent:
+        "এই ইমেইলে অ্যাকাউন্ট থাকলে রিসেট লিংক পাঠানো হয়েছে। ইনবক্স (ও স্প্যাম) দেখুন।",
+      resetPasswordTitle: "নতুন পাসওয়ার্ড বসান",
+      resetPasswordDescription:
+        "ইমেইলে পাওয়া লিংক থেকে এসেছেন — নতুন পাসওয়ার্ড বেছে নিন।",
+      resetPasswordButton: "পাসওয়ার্ড রিসেট করুন",
+      resettingPassword: "রিসেট হচ্ছে…",
+      resetPasswordSuccess:
+        "পাসওয়ার্ড রিসেট হয়েছে — নতুন পাসওয়ার্ড দিয়ে লগইন করুন।",
+      resetLinkInvalid:
+        "এই রিসেট লিংকটি ভুল বা মেয়াদ শেষ হয়েছে। আবার নতুন লিংক চান।",
     },
     admin: {
       dashboard: "অ্যাডমিন ড্যাশবোর্ড",
@@ -562,6 +579,23 @@ export const dictionary = {
       changingPassword: "Changing…",
       loginRequired: "Please log in first to view this page.",
       goToLogin: "Go to login",
+      forgotPassword: "Forgot your password?",
+      forgotPasswordTitle: "Forgot your password",
+      forgotPasswordDescription:
+        "Enter your account email — a reset link will be sent.",
+      sendResetLink: "Send reset link",
+      sendingResetLink: "Sending…",
+      forgotPasswordSent:
+        "If an account exists for this email, a reset link has been sent. Check your inbox (and spam).",
+      resetPasswordTitle: "Set a new password",
+      resetPasswordDescription:
+        "You came from the link in your email — choose a new password.",
+      resetPasswordButton: "Reset password",
+      resettingPassword: "Resetting…",
+      resetPasswordSuccess:
+        "Password reset — please log in with your new password.",
+      resetLinkInvalid:
+        "This reset link is invalid or expired. Please request a new one.",
     },
     admin: {
       dashboard: "Admin Dashboard",

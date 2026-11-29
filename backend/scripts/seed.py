@@ -74,13 +74,45 @@ DISTRICTS = [
     ("Habiganj", "হবিগঞ্জ"),
 ]
 
-# Starter set only — confirm the full JKKNIU department list before
-# real data import (Phase 10).
+# Full JKKNIU list (Phase 17 Step 2): 25 departments under
+# 6 faculties, confirmed by the Founder — EEE (not ECE) in
+# Science & Engineering, and NO Mathematics department.
 DEPARTMENTS = [
-    ("Statistics", "পরিসংখ্যান", "STAT"),
+    # Faculty of Arts
+    ("Bangla Language and Literature", "বাংলা ভাষা ও সাহিত্য", "BAN"),
+    ("English Language and Literature", "ইংরেজি ভাষা ও সাহিত্য", "ENG"),
+    ("Theatre and Performance Studies", "থিয়েটার অ্যান্ড পারফরম্যান্স স্টাডিজ", "TPS"),
+    ("Music", "সংগীত", "MUS"),
+    ("Film & Media Studies", "ফিল্ম অ্যান্ড মিডিয়া স্টাডিজ", "FMS"),
+    ("Philosophy", "দর্শন", "PHI"),
+    ("History", "ইতিহাস", "HIS"),
+    # Faculty of Science and Engineering
     ("Computer Science and Engineering", "কম্পিউটার সায়েন্স অ্যান্ড ইঞ্জিনিয়ারিং", "CSE"),
-    ("English", "ইংরেজি", "ENG"),
+    (
+        "Electrical and Electronic Engineering",
+        "ইলেকট্রিক্যাল অ্যান্ড ইলেকট্রনিক ইঞ্জিনিয়ারিং",
+        "EEE",
+    ),
+    ("Environmental Science & Engineering", "এনভায়রনমেন্টাল সায়েন্স অ্যান্ড ইঞ্জিনিয়ারিং", "ESE"),
+    ("Statistics", "পরিসংখ্যান", "STAT"),
+    # Faculty of Business Administration
+    ("Accounting and Information Systems", "অ্যাকাউন্টিং অ্যান্ড ইনফরমেশন সিস্টেমস", "AIS"),
+    ("Finance and Banking", "ফাইন্যান্স অ্যান্ড ব্যাংকিং", "FIN"),
+    ("Human Resource Management", "মানবসম্পদ ব্যবস্থাপনা", "HRM"),
+    ("Management", "ব্যবস্থাপনা", "MGT"),
+    ("Marketing", "বিপণন", "MKT"),
+    # Faculty of Social Science
     ("Economics", "অর্থনীতি", "ECO"),
+    ("Public Administration & Governance Studies", "লোকপ্রশাসন ও সুশাসন অধ্যয়ন", "PAG"),
+    ("Local Government and Urban Development", "স্থানীয় সরকার ও নগর উন্নয়ন", "LGUD"),
+    ("Folklore", "ফোকলোর", "FOL"),
+    ("Anthropology", "নৃবিজ্ঞান", "ANT"),
+    ("Population Sciences", "জনসংখ্যা বিজ্ঞান", "POP"),
+    ("Sociology", "সমাজবিজ্ঞান", "SOC"),
+    # Faculty of Fine Arts
+    ("Fine Arts", "চারুকলা", "FAR"),
+    # Faculty of Law
+    ("Law & Justice", "আইন ও বিচার", "LAW"),
 ]
 
 # The nine RBAC roles (Phase 2, OD-09 adds Member as the 9th).
@@ -267,6 +299,29 @@ def sync_role_permissions(
     }
 
 
+def seed_departments(session: Session) -> dict[str, int]:
+    """Seed the full 25-department list, matched by ``code``.
+
+    Unlike ``get_or_create`` (match by name, never updates), this
+    renames a department when its official name changed — the old
+    seed stored ``English`` for code ENG; the full list renames it
+    to ``English Language and Literature`` instead of creating a
+    duplicate row. Returns ``{created, updated}``.
+    """
+    created = updated = 0
+    for name, name_bn, code in DEPARTMENTS:
+        row = session.query(Department).filter_by(code=code).one_or_none()
+        if row is None:
+            session.add(Department(name=name, name_bn=name_bn, code=code))
+            created += 1
+        elif row.name != name or row.name_bn != name_bn:
+            row.name = name
+            row.name_bn = name_bn
+            updated += 1
+    session.flush()
+    return {"departments_created": created, "departments_updated": updated}
+
+
 def seed_reference(session: Session) -> dict[str, int]:
     """Seed districts, departments, roles, permissions, assignments."""
     counts = {"districts": 0, "departments": 0, "roles": 0, "permissions": 0}
@@ -275,14 +330,8 @@ def seed_reference(session: Session) -> dict[str, int]:
             session, District, {"name": name}, {"name_bn": name_bn}
         )
         counts["districts"] += created
-    for name, name_bn, code in DEPARTMENTS:
-        _, created = get_or_create(
-            session,
-            Department,
-            {"name": name},
-            {"name_bn": name_bn, "code": code},
-        )
-        counts["departments"] += created
+    dept_counts = seed_departments(session)
+    counts["departments"] += dept_counts["departments_created"]
     roles = {}
     for name, display_name, description in ROLES:
         role, created = get_or_create(
@@ -523,14 +572,33 @@ def run_seed(session: Session) -> dict[str, int]:
 
 
 def main() -> None:
-    """Entry point: ``python -m scripts.seed`` from backend/."""
+    """Entry point: ``python -m scripts.seed`` from backend/.
+
+    ``--departments-only`` seeds just the 25 departments (used to
+    sync Neon after the Phase 17 mock cleanup, without recreating
+    any mock students, memberships or content).
+    """
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Seed the SDA database.")
+    parser.add_argument(
+        "--departments-only",
+        action="store_true",
+        help="Seed only the 25 JKKNIU departments.",
+    )
+    args = parser.parse_args()
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     )
     session = SessionLocal()
     try:
-        run_seed(session)
+        if args.departments_only:
+            counts = seed_departments(session)
+            session.commit()
+            logger.info("Departments seeded: %s", counts)
+        else:
+            run_seed(session)
     finally:
         session.close()
 

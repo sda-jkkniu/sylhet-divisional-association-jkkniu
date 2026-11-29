@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -98,6 +99,11 @@ function LoginForm() {
               {busy ? t.auth.loggingIn : t.auth.loginButton}
             </Button>
           </form>
+          <p className="mt-4 text-center text-sm">
+            <Link href="/forgot-password" className="font-medium text-primary hover:underline">
+              {t.auth.forgotPassword}
+            </Link>
+          </p>
         </CardContent>
       </Card>
     </main>

@@ -61,7 +61,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
@@ -74,8 +74,11 @@ from app.api.v1.students import (
     _full_out,
 )
 from app.core.audit import record_audit
+from app.core.config import get_settings
+from app.core.email import approval_email, send_email
 from app.core.rate_limit import check_rate_limit
 from app.core.security import hash_password
+from app.core.uploads import save_upload, signed_private_url
 from app.db.models.access import Role, UserRole
 from app.db.models.audit import AuditLog
 from app.db.models.identity import Student, StudentStatus, User
@@ -90,6 +93,8 @@ from app.db.models.reference import Department, District
 from app.db.session import get_db
 
 router = APIRouter(prefix="/memberships", tags=["memberships"])
+
+settings = get_settings()
 
 # Private storage for application documents. Never served as
 # static files; only the authenticated download endpoint below
@@ -186,16 +191,29 @@ def _store_document(
     filename: str,
     content: bytes,
 ) -> MembershipDocument:
-    """Write one document to the private folder and record it."""
-    folder = UPLOADS_ROOT / str(membership.id)
-    folder.mkdir(parents=True, exist_ok=True)
-    stored_name = f"{secrets.token_hex(6)}_{_safe_filename(filename)}"
-    path = folder / stored_name
-    path.write_bytes(content)
+    """Store one document (local disk or Cloudinary private asset).
+
+    Local mode keeps the old layout exactly (tests patch this
+    module's UPLOADS_ROOT at a tmp dir): ``uploads/memberships/<id>/``
+    with a random prefix, and ``file_url`` is that relative path.
+    Cloudinary mode stores the delivery reference instead; the
+    download endpoint turns it into a signed, expiring URL.
+    """
+    suffix = Path(filename).suffix.lower()
+    if settings.cloudinary_configured:
+        file_url = save_upload(
+            "memberships", membership.id, content, suffix, private=True
+        )
+    else:
+        folder = UPLOADS_ROOT / str(membership.id)
+        folder.mkdir(parents=True, exist_ok=True)
+        stored_name = f"{secrets.token_hex(6)}_{_safe_filename(filename)}"
+        (folder / stored_name).write_bytes(content)
+        file_url = f"uploads/memberships/{membership.id}/{stored_name}"
     document = MembershipDocument(
         membership_id=membership.id,
         document_type=doc_type,
-        file_url=f"uploads/memberships/{membership.id}/{stored_name}",
+        file_url=file_url,
         file_name=_safe_filename(filename),
         file_size=len(content),
     )
@@ -726,6 +744,18 @@ def approve_membership(
     )
     db.commit()
     db.refresh(membership)
+    # Best-effort approval email (never fails the approval): the
+    # member gets the one-time password + login link by email too.
+    # Without a Resend key this logs a warning and sends nothing.
+    send_email(
+        user.email,
+        *approval_email(
+            name=student.full_name,
+            membership_number=membership.membership_number or "",
+            temp_password=temp_password,
+            login_url=f"{settings.frontend_url}/login",
+        ),
+    )
     result = _membership_out(membership, db, detail=True)
     result["temporary_password"] = temp_password
     result["user_email"] = user.email
@@ -1060,6 +1090,13 @@ def download_document(
     )
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found.")
+    if settings.cloudinary_configured:
+        # Private Cloudinary asset: redirect to a signed URL that
+        # expires after 1 hour (never serves the raw reference).
+        url = signed_private_url(document.file_url, Path(document.file_name).suffix)
+        if url is None:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        return RedirectResponse(url, status_code=302)
     # Resolve inside the private uploads root (the stored file_url is
     # relative, e.g. uploads/memberships/<id>/<name>).
     path = (UPLOADS_ROOT / str(membership.id) / Path(document.file_url).name).resolve()

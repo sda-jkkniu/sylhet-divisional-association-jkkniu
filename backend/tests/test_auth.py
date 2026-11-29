@@ -407,3 +407,24 @@ def test_forgot_password_unknown_email_still_200(client, db):
     )
     assert response.status_code == 200
     assert "reset_token" not in response.json()
+
+
+def test_forgot_password_sends_reset_email(client, db, monkeypatch):
+    """Phase 17 Step 1 — forgot-password emails the reset link."""
+    from app.api.v1 import auth as auth_module
+
+    make_user(db)
+    calls = []
+    monkeypatch.setattr(
+        auth_module,
+        "send_email",
+        lambda to, subject, html: calls.append((to, subject, html)) or True,
+    )
+    resp = client.post(
+        "/api/v1/auth/forgot-password", json={"email": "test@example.invalid"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert len(calls) == 1
+    assert calls[0][0] == "test@example.invalid"
+    assert "/reset-password?token=" in calls[0][2]
+    assert "reset_token" in resp.json()

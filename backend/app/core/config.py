@@ -8,8 +8,12 @@ placeholders that must be replaced in `.env` for real use.
 from functools import lru_cache
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# The dummy JWT placeholder — production must replace it with a
+# long random key (Render generates one, see render.yaml).
+DUMMY_JWT_SECRET = "change-me-in-production"
 
 
 class Settings(BaseSettings):
@@ -29,7 +33,8 @@ class Settings(BaseSettings):
     # Dummy placeholder — real value belongs in `.env`, never in GitHub.
     database_url: str = "postgresql+psycopg://user:password@localhost:5432/sda_db"
     # Dummy placeholder — must be replaced with a long random key in `.env`.
-    jwt_secret_key: str = "change-me-in-production"
+    # Production refuses to start with it (see _validate_production).
+    jwt_secret_key: str = DUMMY_JWT_SECRET
     # JWT settings (Phase 8): access token 8 hours, refresh token 7 days.
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 480
@@ -58,9 +63,49 @@ class Settings(BaseSettings):
             return [v.strip() for v in value.split(",") if v.strip()]
         return value
 
-    # Media storage (provider decided in Phase 17) — unused in Phase 6.
-    media_storage_key: str = ""
-    media_storage_secret: str = ""
+    # Media storage (Cloudinary — provider decided in Phase 17 Step 1).
+    # Empty means local-disk storage (development + tests).
+    cloudinary_cloud_name: str = ""
+    cloudinary_api_key: str = ""
+    cloudinary_api_secret: str = ""
+    # Email (Resend — provider decided in Phase 17 Step 1).
+    # Empty means email is skipped gracefully (development + tests).
+    resend_api_key: str = ""
+    # Resend's test sender works without a verified domain; replace
+    # with the association's verified sender once DNS is set up.
+    email_from: str = "SDA JKKNIU <onboarding@resend.dev>"
+    # Public frontend URL, used for login/reset links inside emails.
+    frontend_url: str = "http://localhost:3000"
+
+    @model_validator(mode="after")
+    def _validate_production(self):
+        if self.environment != "production":
+            return self
+        if self.jwt_secret_key == DUMMY_JWT_SECRET or len(self.jwt_secret_key) < 32:
+            raise ValueError(
+                "In production JWT_SECRET_KEY must be a long random key "
+                "(>= 32 characters), never the dummy placeholder."
+            )
+        if not any(origin.startswith("https://") for origin in self.allowed_origins):
+            raise ValueError(
+                "In production ALLOWED_ORIGINS must include at least one "
+                "https:// origin (the Vercel production domain)."
+            )
+        return self
+
+    @property
+    def cloudinary_configured(self) -> bool:
+        """True when all three Cloudinary values are set."""
+        return bool(
+            self.cloudinary_cloud_name
+            and self.cloudinary_api_key
+            and self.cloudinary_api_secret
+        )
+
+    @property
+    def resend_configured(self) -> bool:
+        """True when a Resend API key is set."""
+        return bool(self.resend_api_key)
 
 
 @lru_cache

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_permission
 from app.api.v1.events import _json_value
 from app.core.audit import record_audit
+from app.core.uploads import delete_upload, save_upload, stored_url
 from app.db.models.content import ContentStatus, Notice
 from app.db.models.identity import User
 from app.db.session import get_db
@@ -33,7 +34,6 @@ ALLOWED_TRANSITIONS = {
     ContentStatus.PUBLISHED: {ContentStatus.ARCHIVED},
     ContentStatus.ARCHIVED: set(),
 }
-UPLOADS_ROOT = Path(__file__).resolve().parents[3] / "uploads" / "notices"
 MAX_PDF_BYTES = 10 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".pdf"}
 
@@ -267,9 +267,7 @@ def delete_notice(
             detail="A published notice must be archived before deleting.",
         )
     if notice.pdf_url:
-        old_path = UPLOADS_ROOT / notice_id.hex / Path(notice.pdf_url).name
-        if old_path.is_file():
-            old_path.unlink()
+        delete_upload("notices", notice_id, Path(notice.pdf_url).name)
     record_audit(
         db,
         "notices.deleted",
@@ -305,14 +303,11 @@ async def upload_attachment(
         raise HTTPException(status_code=400, detail="The file is empty.")
     if len(content) > MAX_PDF_BYTES:
         raise HTTPException(status_code=413, detail="The PDF must be 10 MB or smaller.")
-    folder = UPLOADS_ROOT / notice_id.hex
-    folder.mkdir(parents=True, exist_ok=True)
     # Remove a previous attachment first (one PDF per notice).
-    for old in folder.glob("*.pdf"):
-        old.unlink()
-    filename = f"{uuid.uuid4().hex}.pdf"
-    (folder / filename).write_bytes(content)
-    notice.pdf_url = f"/api/v1/public/files/notices/{notice_id}/{filename}"
+    if notice.pdf_url:
+        delete_upload("notices", notice_id, Path(notice.pdf_url).name)
+    filename = save_upload("notices", notice_id, content, ".pdf")
+    notice.pdf_url = stored_url("notices", notice_id, filename)
     record_audit(
         db,
         "notices.attachment_uploaded",
