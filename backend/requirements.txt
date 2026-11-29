@@ -1,0 +1,15 @@
+# Phase 6 D1 — Backend dependencies (foundation only).
+fastapi==0.115.6
+uvicorn==0.34.0
+pydantic==2.10.4
+pydantic-settings==2.7.0
+
+# Phase 6 D3 — PostgreSQL connection (SQLAlchemy + psycopg driver).
+# Alembic (migrations) arrives in Phase 7.
+sqlalchemy==2.0.36
+psycopg[binary]==3.2.4
+
+# Phase 6 D7 — Testing & lint (development only).
+pytest==8.3.4
+httpx==0.28.1
+ruff==0.8.4
