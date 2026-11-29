@@ -21,7 +21,12 @@ students are hidden from non-privileged viewers entirely.
 
 Duplicate protection: ``university_student_id`` and ``email`` are
 unique in the database; the API pre-checks both and answers 409
-(``conflict``) instead of letting the insert fail.
+(``conflict``) instead of letting the insert fail. Step 2 hardens
+this: IDs are trimmed and compared case-insensitively, emails are
+trimmed and lowercased on write, functional unique indexes enforce
+it at the database level, and a caught ``IntegrityError`` answers
+409 for races. Every edit records a field-level audit trail
+(``old_value`` -> ``new_value`` per changed field).
 """
 
 from __future__ import annotations
@@ -29,8 +34,9 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import can_view_student_sensitive, require_permission
@@ -137,6 +143,18 @@ class StudentCreate(BaseModel):
     public_directory_consent: bool = False
     profile_photo_consent: bool = False
 
+    @field_validator("university_student_id", mode="before")
+    @classmethod
+    def _trim_student_id(cls, value):
+        """Student IDs are stored trimmed (Step 2)."""
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value):
+        """Emails are stored trimmed and lowercased (Step 2)."""
+        return value.strip().lower() if isinstance(value, str) else value
+
 
 class StudentUpdate(BaseModel):
     """Partial update — every field is optional."""
@@ -158,6 +176,18 @@ class StudentUpdate(BaseModel):
     profile_photo_consent: bool | None = None
     is_active: bool | None = None
 
+    @field_validator("university_student_id", mode="before")
+    @classmethod
+    def _trim_student_id(cls, value):
+        """Student IDs are stored trimmed (Step 2)."""
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value):
+        """Emails are stored trimmed and lowercased (Step 2)."""
+        return value.strip().lower() if isinstance(value, str) else value
+
 
 def _get_department_or_400(db: Session, department_id: UUID) -> Department:
     department = db.get(Department, department_id)
@@ -173,16 +203,31 @@ def _get_district_or_400(db: Session, district_id: UUID) -> District:
     return district
 
 
+def _audit_value(value):
+    """Make a field value JSON-safe for the audit trail."""
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if isinstance(value, StudentStatus):
+        return value.value
+    return str(value)
+
+
 def _check_duplicates(
     db: Session,
     university_student_id: str | None,
     email: str | None,
     exclude_id: UUID | None = None,
 ) -> None:
-    """Raise 409 when the student ID or email is already taken."""
+    """Raise 409 when the student ID or email is already taken.
+
+    Comparison is case-insensitive and whitespace-insensitive
+    (Step 2): "MOCK-2020-001", "mock-2020-001" and "  MOCK-2020-001 "
+    are the same ID; emails compare lowercased and trimmed.
+    """
     if university_student_id is not None:
+        wanted = university_student_id.strip().upper()
         query = db.query(Student).filter(
-            Student.university_student_id == university_student_id
+            func.upper(func.btrim(Student.university_student_id)) == wanted
         )
         if exclude_id is not None:
             query = query.filter(Student.id != exclude_id)
@@ -192,7 +237,10 @@ def _check_duplicates(
                 detail="A student with this student ID already exists.",
             )
     if email is not None:
-        query = db.query(Student).filter(Student.email == email)
+        wanted = email.strip().lower()
+        query = db.query(Student).filter(
+            func.lower(func.btrim(Student.email)) == wanted
+        )
         if exclude_id is not None:
             query = query.filter(Student.id != exclude_id)
         if query.first() is not None:
@@ -215,7 +263,17 @@ def create_student(
     _check_duplicates(db, payload.university_student_id, payload.email)
     student = Student(**payload.model_dump())
     db.add(student)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Race with another request between the pre-check and the
+        # insert — the functional unique index caught it. Answer
+        # 409 instead of 500.
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="A student with this student ID or email already exists.",
+        )
     record_audit(
         db,
         "students.created",
@@ -330,8 +388,19 @@ def update_student(
         exclude_id=student.id,
     )
     changed_fields = sorted(changes.keys())
+    old_values = {field: getattr(student, field) for field in changed_fields}
     for field, value in changes.items():
         setattr(student, field, value)
+    try:
+        db.flush()
+    except IntegrityError:
+        # Race with another request between the pre-check and the
+        # update — the functional unique index caught it.
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="A student with this student ID or email already exists.",
+        )
     record_audit(
         db,
         "students.updated",
@@ -340,7 +409,14 @@ def update_student(
         resource_id=student.id,
         details={
             "university_student_id": student.university_student_id,
-            "changed_fields": changed_fields,
+            "changed": [
+                {
+                    "field": field,
+                    "old_value": _audit_value(old_values[field]),
+                    "new_value": _audit_value(changes[field]),
+                }
+                for field in changed_fields
+            ],
         },
         ip_address=request.client.host if request.client else None,
     )
@@ -369,7 +445,16 @@ def deactivate_student(
             user_id=current_user.id,
             resource_type="student",
             resource_id=student.id,
-            details={"university_student_id": student.university_student_id},
+            details={
+                "university_student_id": student.university_student_id,
+                "changed": [
+                    {
+                        "field": "is_active",
+                        "old_value": True,
+                        "new_value": False,
+                    }
+                ],
+            },
             ip_address=request.client.host if request.client else None,
         )
         db.commit()

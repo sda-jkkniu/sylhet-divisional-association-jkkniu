@@ -11,7 +11,17 @@ import enum
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDMixin, str_enum_values
@@ -55,8 +65,14 @@ class Student(Base, UUIDMixin, TimestampMixin):
     university_student_id: Mapped[str] = mapped_column(
         String(50), unique=True, nullable=False
     )
+    """Unique student ID. Phase 10 Step 2 adds a functional unique
+    index on upper(btrim(...)) so the ID is unique case- and
+    whitespace-insensitively at the database level too."""
     phone: Mapped[str | None] = mapped_column(String(20))
     email: Mapped[str | None] = mapped_column(String(255), unique=True)
+    """Unique when present. Phase 10 Step 2 adds a functional unique
+    index on lower(btrim(...)) so email is unique case- and
+    whitespace-insensitively at the database level too."""
     current_address: Mapped[str | None] = mapped_column(Text)
     permanent_address: Mapped[str | None] = mapped_column(Text)
     status: Mapped[StudentStatus] = mapped_column(
@@ -82,6 +98,25 @@ class Student(Base, UUIDMixin, TimestampMixin):
     )
     """Soft-delete flag (Phase 10 Step 1). False = deactivated, never
     hard-deleted; lists hide inactive students by default."""
+
+    # Phase 10 Step 2: case-/whitespace-insensitive uniqueness,
+    # matching migration a9eb7c9facc4. Must sit after the columns it
+    # references (class body executes top to bottom). The plain
+    # unique=True constraints above stay as well (belt and
+    # suspenders).
+    __table_args__ = (
+        Index(
+            "uq_students_student_id_ci",
+            func.upper(func.btrim(university_student_id)),
+            unique=True,
+        ),
+        Index(
+            "uq_students_email_ci",
+            func.lower(func.btrim(email)),
+            unique=True,
+            postgresql_where=email.isnot(None),
+        ),
+    )
 
     department: Mapped[Department] = relationship(back_populates="students")
     district: Mapped[District] = relationship(back_populates="students")

@@ -114,12 +114,7 @@ def make_user_with_role(db, role_name, email):
     """Create a user and assign one role (seed provides roles)."""
     user = make_user(db, email=email)
     role = db.query(Role).filter_by(name=role_name).one()
-    if (
-        db.query(UserRole)
-        .filter_by(user_id=user.id, role_id=role.id)
-        .first()
-        is None
-    ):
+    if db.query(UserRole).filter_by(user_id=user.id, role_id=role.id).first() is None:
         db.add(UserRole(user_id=user.id, role_id=role.id))
         db.commit()
     return user
@@ -300,7 +295,12 @@ def test_patch_as_sdm_200_and_audit(client, db):
     assert resp.json()["phone"] == "+8801000000999"
     assert resp.json()["status"] == "alumni"
     row = db.query(AuditLog).filter_by(action="students.updated").one()
-    assert row.details["changed_fields"] == ["phone", "status"]
+    changed = {c["field"]: c for c in row.details["changed"]}
+    assert set(changed) == {"phone", "status"}
+    assert changed["phone"]["old_value"] == "+8801000000001"
+    assert changed["phone"]["new_value"] == "+8801000000999"
+    assert changed["status"]["old_value"] == "current"
+    assert changed["status"]["new_value"] == "alumni"
 
 
 def test_patch_duplicate_email_409_and_forbidden_roles(client, db):
@@ -348,3 +348,92 @@ def test_deactivate_forbidden_for_member(client, db):
     ids = seed_student_ids(db)
     target = str(ids["MOCK-2020-001"])
     assert client.delete(f"/api/v1/students/{target}").status_code == 403
+
+
+def test_create_student_id_trimmed_and_case_insensitive_duplicate(client, db):
+    """Step 2: '  MOCK-2022-100 ' and 'mock-2022-100' are the same ID."""
+    login_as(client, db, "super_admin", "sa@example.invalid")
+    resp = client.post(
+        "/api/v1/students",
+        json=student_payload(db, university_student_id="  MOCK-2022-100 "),
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["university_student_id"] == "MOCK-2022-100"
+    resp = client.post(
+        "/api/v1/students",
+        json=student_payload(
+            db,
+            university_student_id="mock-2022-100",
+            email="another@example.invalid",
+        ),
+    )
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["error"]["code"] == "conflict"
+
+
+def test_create_email_trimmed_lowercased_and_case_insensitive_duplicate(client, db):
+    """Step 2: '  New@Example.INVALID ' is stored as 'new@example.invalid'."""
+    login_as(client, db, "super_admin", "sa@example.invalid")
+    resp = client.post(
+        "/api/v1/students",
+        json=student_payload(db, email="  New@Example.INVALID "),
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["email"] == "new@example.invalid"
+    resp = client.post(
+        "/api/v1/students",
+        json=student_payload(
+            db,
+            university_student_id="MOCK-2022-101",
+            email="NEW@example.invalid",
+        ),
+    )
+    assert resp.status_code == 409, resp.text
+
+
+def test_patch_duplicate_id_different_case_409(client, db):
+    """Step 2: PATCH to an existing ID in another case is a 409."""
+    login_as(client, db, "super_admin", "sa@example.invalid")
+    ids = seed_student_ids(db)
+    target = str(ids["MOCK-2021-002"])
+    resp = client.patch(
+        f"/api/v1/students/{target}",
+        json={"university_student_id": "  mock-2020-001 "},
+    )
+    assert resp.status_code == 409, resp.text
+
+
+def test_consent_flags_update_and_audit(client, db):
+    """Step 2: consent flags update via PATCH, audited old -> new."""
+    login_as(client, db, "student_data_manager", "sdm@example.invalid")
+    ids = seed_student_ids(db)
+    # Student 2 starts with both consents False.
+    target = str(ids["MOCK-2021-002"])
+    resp = client.patch(
+        f"/api/v1/students/{target}",
+        json={
+            "public_directory_consent": True,
+            "profile_photo_consent": True,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["public_directory_consent"] is True
+    assert resp.json()["profile_photo_consent"] is True
+    row = db.query(AuditLog).filter_by(action="students.updated").one()
+    changed = {c["field"]: c for c in row.details["changed"]}
+    assert changed["public_directory_consent"]["old_value"] is False
+    assert changed["public_directory_consent"]["new_value"] is True
+    assert changed["profile_photo_consent"]["old_value"] is False
+    assert changed["profile_photo_consent"]["new_value"] is True
+
+
+def test_deactivate_audit_records_old_and_new(client, db):
+    """Step 2: soft-delete audit shows is_active true -> false."""
+    login_as(client, db, "super_admin", "sa@example.invalid")
+    ids = seed_student_ids(db)
+    target = str(ids["MOCK-2020-001"])
+    assert client.delete(f"/api/v1/students/{target}").status_code == 200
+    row = db.query(AuditLog).filter_by(action="students.deactivated").one()
+    assert row.details["changed"] == [
+        {"field": "is_active", "old_value": True, "new_value": False}
+    ]

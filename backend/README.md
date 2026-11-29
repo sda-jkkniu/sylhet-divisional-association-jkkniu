@@ -147,6 +147,13 @@ real database connection (`pg_ctlcluster 16 main start`).
   never hard-deleted); `PATCH {"is_active": true}` reactivates.
   Create/update/deactivate write audit rows (`students.created`,
   `students.updated`, `students.deactivated`).
+- Step 2 hardening: student IDs are trimmed and compared
+  case-insensitively, emails are trimmed and lowercased on write,
+  and functional unique indexes enforce both at the database level
+  (migration `a9eb7c9facc4`); a race between the pre-check and the
+  insert still answers 409. Edit/deactivate audits record every
+  changed field as `old_value` → `new_value` (including the consent
+  flags `public_directory_consent` and `profile_photo_consent`).
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
