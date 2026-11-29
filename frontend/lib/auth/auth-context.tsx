@@ -15,8 +15,10 @@ import {
   useEffect,
   useMemo,
   useState,
+  Suspense,
   type ReactNode,
 } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import {
   changePasswordApi,
   loginApi,
@@ -45,6 +47,29 @@ const AuthContext = createContext<AuthContextValue>({
   logout: async () => {},
   changePassword: async () => {},
 });
+
+function ForcedPasswordRedirect() {
+  // Phase 15 Step 1 — a one-time temporary password must be
+  // changed before anything else: send the user to the
+  // change-password page from every other route. This lives in
+  // its own component under <Suspense> because usePathname
+  // cannot run during static prerendering (Next.js 16 rule).
+  const { user, loading } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (
+      !loading &&
+      user !== null &&
+      user.must_change_password &&
+      pathname !== "/account/change-password"
+    ) {
+      router.replace("/account/change-password");
+    }
+  }, [loading, user, pathname, router]);
+  return null;
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -98,7 +123,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user, loading, login, logout, changePassword],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      <Suspense fallback={null}>
+        <ForcedPasswordRedirect />
+      </Suspense>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

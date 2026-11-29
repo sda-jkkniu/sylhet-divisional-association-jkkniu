@@ -24,7 +24,10 @@ function LoginForm() {
 
   useEffect(() => {
     if (!loading && user !== null) {
-      router.replace("/");
+      // A temporary password goes straight to the change page.
+      router.replace(
+        user.must_change_password ? "/account/change-password" : "/",
+      );
     }
   }, [loading, user, router]);
 
@@ -33,8 +36,10 @@ function LoginForm() {
     setError("");
     setBusy(true);
     try {
-      await login(email.trim(), password);
-      router.replace("/");
+      const loggedIn = await login(email.trim(), password);
+      router.replace(
+        loggedIn.must_change_password ? "/account/change-password" : "/",
+      );
     } catch (err) {
       if (err instanceof ApiError && err.status === 423) {
         setError(t.auth.accountLocked);

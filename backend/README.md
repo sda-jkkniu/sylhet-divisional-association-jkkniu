@@ -454,6 +454,36 @@ real database connection (`pg_ctlcluster 16 main start`).
 - Audit trail verified: notice/news/gallery creation,
   status changes (draft -> published old -> new), title
   and caption edits, cover flips and media uploads.
+
+## Admin Dashboard (Phase 15 Step 1)
+
+- `GET /api/v1/admin/overview` — aggregate counts for the
+  dashboard landing page (active students by current /
+  alumni, pending + active memberships, upcoming events,
+  published notices / news / albums) and the 10 most
+  recent audit rows. Any staff role may read it; a pure
+  Member gets 403.
+- `users.must_change_password` (migration `60b93d72c6cb`,
+  default false — existing accounts unaffected). Accounts
+  created with a one-time temporary password at membership
+  approval get the flag; `POST /auth/change-password` and
+  `POST /auth/reset-password` clear it.
+- `GET /auth/me` and the login response now carry the
+  user's `roles`, `permissions` and `must_change_password`
+  so the frontend can build role-based navigation and
+  force a password change.
+- Membership approval fix (same change): when approval
+  reuses an existing account, its password is now reset to
+  the returned one-time password (previously the response
+  carried `temporary_password: null` and the member had no
+  way in).
+- Frontend `/admin` shell: navy sidebar (hamburger drawer
+  on mobile), top bar with language switcher + logout,
+  menu filtered by the user's permissions
+  (`frontend/lib/admin/nav.ts`); `/admin` overview page
+  with stat cards + recent activity. A temporary-password
+  login redirects to `/account/change-password` from every
+  route until the password is changed.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
