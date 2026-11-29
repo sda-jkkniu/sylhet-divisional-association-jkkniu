@@ -26,6 +26,7 @@ EXPECTED_TABLES = {
     "news",
     "notices",
     "permissions",
+    "refresh_tokens",
     "role_permissions",
     "roles",
     "students",
@@ -34,7 +35,7 @@ EXPECTED_TABLES = {
 }
 
 
-def test_all_21_tables_are_defined():
+def test_all_22_tables_are_defined():
     assert set(Base.metadata.tables) == EXPECTED_TABLES
 
 
