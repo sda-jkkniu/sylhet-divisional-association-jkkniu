@@ -128,6 +128,7 @@ def _current_position_titles(db: Session) -> dict[UUID, str]:
         .filter(
             Committee.is_current.is_(True),
             Student.public_directory_consent.is_(True),
+            Student.is_active.is_(True),
         )
         .all()
     )
@@ -174,6 +175,7 @@ def _committee_out(db: Session, committee: Committee) -> dict:
         .filter(
             CommitteeMember.committee_id == committee.id,
             Student.public_directory_consent.is_(True),
+            Student.is_active.is_(True),
         )
         .all()
     )
@@ -242,7 +244,10 @@ def get_home(db: Session = Depends(get_db)) -> dict:
     )
     stats = {
         "students": db.query(func.count(Student.id))
-        .filter(Student.public_directory_consent.is_(True))
+        .filter(
+            Student.public_directory_consent.is_(True),
+            Student.is_active.is_(True),
+        )
         .scalar(),
         "members": db.query(func.count(Membership.id))
         .filter(Membership.status == MembershipStatus.ACTIVE)
@@ -411,7 +416,10 @@ def list_students(
     district.
     """
     limit = _clamp_limit(limit)
-    query = db.query(Student).filter(Student.public_directory_consent.is_(True))
+    query = db.query(Student).filter(
+        Student.public_directory_consent.is_(True),
+        Student.is_active.is_(True),
+    )
     if department is not None:
         query = query.join(Department, Department.id == Student.department_id).filter(
             Department.code == department
