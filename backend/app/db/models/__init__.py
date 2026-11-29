@@ -17,6 +17,7 @@ from app.db.models.committee import (
     CommitteeMember,
     CommitteePosition,
 )
+from app.db.models.contact import ContactMessage, ContactMessageStatus
 from app.db.models.content import (
     Event,
     EventRegistration,
@@ -38,6 +39,8 @@ __all__ = [
     "Committee",
     "CommitteeMember",
     "CommitteePosition",
+    "ContactMessage",
+    "ContactMessageStatus",
     "Department",
     "District",
     "Event",

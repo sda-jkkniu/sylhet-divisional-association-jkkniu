@@ -19,7 +19,8 @@ export interface AdminNavItem {
     | "news"
     | "gallery"
     | "users"
-    | "auditLogs";
+    | "auditLogs"
+    | "messages";
   /** Permission that unlocks the item (null = any staff user). */
   permission: string | null;
   enabled: boolean;
@@ -55,31 +56,37 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     href: "/admin/notices",
     labelKey: "notices",
     permission: "notices.view",
-    enabled: false,
+    enabled: true,
   },
   {
     href: "/admin/news",
     labelKey: "news",
     permission: "news.view",
-    enabled: false,
+    enabled: true,
   },
   {
     href: "/admin/gallery",
     labelKey: "gallery",
     permission: "gallery.view",
-    enabled: false,
+    enabled: true,
   },
   {
     href: "/admin/users",
     labelKey: "users",
     permission: "users.manage",
-    enabled: false,
+    enabled: true,
   },
   {
     href: "/admin/audit-logs",
     labelKey: "auditLogs",
     permission: "admin.reports",
-    enabled: false,
+    enabled: true,
+  },
+  {
+    href: "/admin/messages",
+    labelKey: "messages",
+    permission: "contact_messages.view",
+    enabled: true,
   },
 ];
 

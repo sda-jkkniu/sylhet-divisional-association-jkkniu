@@ -546,6 +546,34 @@ real database connection (`pg_ctlcluster 16 main start`).
   `cancelled` keys already existed from Step 2 — the new
   form label was renamed `eventDateTime` and the
   duplicate status key removed.
+
+## Admin Dashboard (Phase 15 Step 4)
+
+- New model `ContactMessage` (name, email, subject,
+  message, status unread/read/resolved) + migration
+  `06e24a745f59`; the database now has 24 tables and
+  `test_all_24_tables_are_defined` covers the set.
+- New admin endpoints (all permission-gated, field-level
+  audit where they change data): `GET /admin/users`
+  (search + role filter) and `PATCH /admin/users/{id}/roles`
+  (replaces the role set; a Super Admin cannot remove
+  their own Super Admin role — 400), `GET /admin/audit-logs`
+  (action / resource type / user / date filters),
+  `GET /admin/contact-messages` + `PATCH .../{id}`
+  (mark read / resolved). New public endpoint
+  `POST /public/contact` (5/hour/IP) stores messages —
+  no email is sent in the MVP.
+- Frontend `/admin/notices` (bilingual form, pin,
+  category, lifecycle draft -> published -> archived,
+  10 MB PDF upload), `/admin/news` (bilingual form,
+  slug shown, lifecycle, cover upload), `/admin/gallery`
+  (album list + publish toggle) + `/admin/gallery/[id]`
+  (photo/video upload from phone or PC, bilingual
+  captions, single cover, sort order), `/admin/users`
+  (search + role filter, role checkboxes, own Super
+  Admin role locked), `/admin/audit-logs` (filters +
+  old -> new values), `/admin/messages` (inbox, mark
+  read / resolved). All six nav items are enabled.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

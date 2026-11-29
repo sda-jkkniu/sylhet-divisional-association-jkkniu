@@ -25,17 +25,21 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.v1.students import EMAIL_PATTERN
+from app.core.rate_limit import check_rate_limit
 from app.db.models.committee import (
     Committee,
     CommitteeMember,
     CommitteePosition,
     CommitteeType,
 )
+from app.db.models.contact import ContactMessage
 from app.db.models.content import (
     ContentStatus,
     Event,
@@ -54,6 +58,10 @@ from app.db.models.reference import Department, District
 from app.db.session import get_db
 
 router = APIRouter(prefix="/public", tags=["public"])
+
+# Contact form spam guard: 5 messages per hour per IP.
+CONTACT_RATE_LIMIT = 5
+CONTACT_RATE_WINDOW_SECONDS = 3600
 
 # Event statuses the public may see. Drafts were never published;
 # cancelled events are withdrawn.
@@ -621,3 +629,42 @@ def list_departments(db: Session = Depends(get_db)) -> dict:
             for row in rows
         ]
     }
+
+
+class ContactMessageCreate(BaseModel):
+    """A message from the public Contact Us form."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=150)
+    email: str = Field(max_length=255, pattern=EMAIL_PATTERN)
+    subject: str | None = Field(default=None, max_length=200)
+    message: str = Field(min_length=1, max_length=5000)
+
+
+@router.post("/contact", status_code=201)
+def submit_contact_message(
+    payload: ContactMessageCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Store a public contact message (Phase 15 Step 4).
+
+    No email is sent in the MVP — admins read the inbox from
+    the dashboard. Rate-limited per IP like membership apply.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    check_rate_limit(
+        f"contact:{client_ip}",
+        limit=CONTACT_RATE_LIMIT,
+        window_seconds=CONTACT_RATE_WINDOW_SECONDS,
+    )
+    row = ContactMessage(
+        name=payload.name.strip(),
+        email=payload.email.strip().lower(),
+        subject=(payload.subject.strip() if payload.subject else None),
+        message=payload.message.strip(),
+    )
+    db.add(row)
+    db.commit()
+    return {"received": True, "id": str(row.id)}

@@ -14,6 +14,7 @@ EXPECTED_TABLES = {
     "committee_members",
     "committee_positions",
     "committees",
+    "contact_messages",
     "departments",
     "districts",
     "event_registrations",
@@ -36,7 +37,7 @@ EXPECTED_TABLES = {
 }
 
 
-def test_all_23_tables_are_defined():
+def test_all_24_tables_are_defined():
     assert set(Base.metadata.tables) == EXPECTED_TABLES
 
 
