@@ -484,6 +484,39 @@ real database connection (`pg_ctlcluster 16 main start`).
   with stat cards + recent activity. A temporary-password
   login redirects to `/account/change-password` from every
   route until the password is changed.
+
+## Admin Dashboard (Phase 15 Step 2)
+
+- `GET /api/v1/members/me/registrations` — the Member's
+  own event registrations (event + status), the only
+  registration list a Member may read (they hold no
+  ``events.*`` permission).
+- Frontend `/admin/students`: search + department /
+  district / session / status filters, role-shaped table
+  (phone/email only for privileged roles), create/edit in
+  a modal (department/district picked from the public
+  reference endpoints), soft-deactivate, role-shaped CSV
+  export. `/admin/students/import`: template download
+  (CSV/XLSX), file upload, per-row preview with errors,
+  import of the valid rows only.
+- Frontend `/admin/memberships`: status filter chips +
+  search; detail page with student record, private
+  document download (reviewers only), status history
+  timeline and review actions — approve (the one-time
+  temporary password + Membership ID are shown once, in
+  a warning modal with copy buttons), reject / suspend /
+  reactivate with a mandatory reason, under-review,
+  renew, expire-overdue.
+- Member self-service: `/account` (own profile — only
+  the five OD-09 fields editable, verified fields
+  read-only) and `/my-events` (own registrations with
+  cancel), both inside the dashboard shell; a Member now
+  gets their own sidebar menu instead of the staff-only
+  note. `/account/change-password` also renders inside
+  the shell now.
+- Frontend build lesson (Next.js 16): `usePathname` in
+  the shell layout breaks prerendering of dynamic routes
+  — the shell streams behind a `<Suspense>` boundary.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

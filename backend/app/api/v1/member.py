@@ -28,6 +28,7 @@ from app.api.v1.students import (
     _full_out,
 )
 from app.core.audit import record_audit
+from app.db.models.content import Event, EventRegistration
 from app.db.models.identity import Student, User
 from app.db.session import get_db
 
@@ -123,3 +124,48 @@ def update_my_profile(
     db.refresh(student)
     positions = _current_position_titles(db)
     return _full_out(student, positions.get(student.id))
+
+
+@router.get("/me/registrations")
+def get_my_registrations(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The caller's own event registrations (Phase 15 Step 2).
+
+    A Member has no ``events.*`` permission, so the admin
+    registration list is closed to them — this endpoint returns
+    only their own registrations, with the event details they
+    need to recognise and cancel them.
+    """
+    student = _own_student_or_404(current_user, db)
+    rows = (
+        db.query(EventRegistration)
+        .join(Event, Event.id == EventRegistration.event_id)
+        .filter(EventRegistration.student_id == student.id)
+        .order_by(Event.event_date.desc())
+        .all()
+    )
+    return {
+        "items": [
+            {
+                "id": str(row.id),
+                "status": row.status.value,
+                "registered_at": (
+                    row.created_at.isoformat() if row.created_at else None
+                ),
+                "event": {
+                    "id": str(row.event.id),
+                    "title": row.event.title,
+                    "title_bn": row.event.title_bn,
+                    "event_date": row.event.event_date.isoformat(),
+                    "end_time": (
+                        row.event.end_time.isoformat() if row.event.end_time else None
+                    ),
+                    "status": row.event.status.value,
+                    "location": row.event.location,
+                },
+            }
+            for row in rows
+        ]
+    }

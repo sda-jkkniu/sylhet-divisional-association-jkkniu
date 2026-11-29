@@ -31,13 +31,13 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     href: "/admin/students",
     labelKey: "students",
     permission: "students.view",
-    enabled: false,
+    enabled: true,
   },
   {
     href: "/admin/memberships",
     labelKey: "memberships",
     permission: "memberships.view",
-    enabled: false,
+    enabled: true,
   },
   {
     href: "/admin/committees",
@@ -92,3 +92,17 @@ export function visibleNavItems(
       (item.permission === null || permissions.includes(item.permission)),
   );
 }
+
+/**Navigation for a plain Member: their own profile, their
+event registrations and the change-password page. Members
+never see the staff menu. */
+export interface MemberNavItem {
+  href: string;
+  labelKey: "profile" | "myEvents" | "changePassword";
+}
+
+export const MEMBER_NAV_ITEMS: MemberNavItem[] = [
+  { href: "/account", labelKey: "profile" },
+  { href: "/my-events", labelKey: "myEvents" },
+  { href: "/account/change-password", labelKey: "changePassword" },
+];

@@ -11,18 +11,28 @@ note instead of the dashboard.
 
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { visibleNavItems } from "@/lib/admin/nav";
+import { MEMBER_NAV_ITEMS, visibleNavItems } from "@/lib/admin/nav";
 import { Logo } from "@/components/layout/Logo";
 import { LanguageSwitcher } from "@/components/layout/LanguageSwitcher";
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/common/states";
 
 export function AdminShell({ children }: { children: ReactNode }) {
+  // usePathname cannot run during static prerendering (Next.js 16
+  // rule), so the pathname-dependent shell streams behind Suspense.
+  return (
+    <Suspense fallback={null}>
+      <AdminShellContent>{children}</AdminShellContent>
+    </Suspense>
+  );
+}
+
+function AdminShellContent({ children }: { children: ReactNode }) {
   const { t } = useLanguage();
   const { user, loading, logout } = useAuth();
   const pathname = usePathname();
@@ -46,27 +56,26 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
   const isMemberOnly =
     user.roles.length > 0 && user.roles.every((role) => role === "member");
-  if (isMemberOnly) {
-    return (
-      <main className="mx-auto flex min-h-screen w-full max-w-md flex-1 flex-col items-center justify-center px-4">
-        <p className="text-center text-lg font-semibold">
-          {t.admin.staffOnly}
-        </p>
-        <Link href="/" className="mt-4 text-sm font-medium text-navy underline">
-          {t.admin.backToSite}
-        </Link>
-      </main>
-    );
-  }
 
-  const items = visibleNavItems(user.permissions);
+  // Phase 15 Step 2 — a Member gets their own menu (profile,
+  // my events, change password) instead of the staff menu.
+  const items = isMemberOnly
+    ? MEMBER_NAV_ITEMS.map((item) => ({
+        href: item.href,
+        label: t.admin[item.labelKey],
+      }))
+    : visibleNavItems(user.permissions).map((item) => ({
+        href: item.href,
+        label: t.admin[item.labelKey],
+      }));
   const nav = (
     <nav aria-label={t.admin.dashboard} className="flex flex-col gap-1 p-3">
       {items.map((item) => {
         const active =
           item.href === "/admin"
             ? pathname === "/admin"
-            : pathname.startsWith(item.href);
+            : pathname === item.href ||
+              pathname.startsWith(`${item.href}/`);
         return (
           <Link
             key={item.href}
@@ -78,7 +87,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 : "text-white/80 hover:bg-white/10 hover:text-white"
             }`}
           >
-            {t.admin[item.labelKey]}
+            {item.label}
           </Link>
         );
       })}
