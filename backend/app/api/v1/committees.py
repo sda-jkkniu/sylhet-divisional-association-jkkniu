@@ -24,6 +24,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import can_view_student_sensitive, require_permission
@@ -31,9 +33,11 @@ from app.api.v1.students import _audit_value, _basic_out, _full_out
 from app.core.audit import record_audit
 from app.db.models.committee import (
     Committee,
+    CommitteeMember,
+    CommitteePosition,
     CommitteeType,
 )
-from app.db.models.identity import User
+from app.db.models.identity import Student, User
 from app.db.session import get_db
 
 router = APIRouter(prefix="/committees", tags=["committees"])
@@ -76,6 +80,33 @@ def _json_value(value):
     return _audit_value(value)
 
 
+def _position_out(position: CommitteePosition) -> dict:
+    return {
+        "id": str(position.id),
+        "committee_id": str(position.committee_id),
+        "title": position.title,
+        "title_bn": position.title_bn,
+        "max_members": position.max_members,
+        "sort_order": position.sort_order,
+        "members_count": len(position.members),
+    }
+
+
+def _member_out(member: CommitteeMember, privileged: bool) -> dict:
+    shape = _full_out if privileged else _basic_out
+    return {
+        "id": str(member.id),
+        "committee_id": str(member.committee_id),
+        "student_id": str(member.student_id),
+        "position": {
+            "id": str(member.position.id),
+            "title": member.position.title,
+        },
+        "student": shape(member.student, member.position.title),
+        "assigned_at": member.created_at.isoformat(),
+    }
+
+
 def _committee_out(committee: Committee, detail: bool = False) -> dict:
     data = {
         "id": str(committee.id),
@@ -91,14 +122,7 @@ def _committee_out(committee: Committee, detail: bool = False) -> dict:
     }
     if detail:
         data["positions"] = [
-            {
-                "id": str(position.id),
-                "title": position.title,
-                "title_bn": position.title_bn,
-                "max_members": position.max_members,
-                "sort_order": position.sort_order,
-                "members_count": len(position.members),
-            }
+            _position_out(position)
             for position in sorted(
                 committee.positions,
                 key=lambda p: (p.sort_order, p.title),
@@ -128,14 +152,11 @@ def _committee_detail_out(
     """Detail with members privacy-shaped for the caller."""
     privileged = can_view_student_sensitive(current_user, db)
     data = _committee_out(committee, detail=True)
-    shape = _full_out if privileged else _basic_out
-    # Same order as _committee_out's members list, so the zip lines up.
     members = sorted(
         committee.members,
         key=lambda m: (m.position.sort_order, m.position.title),
     )
-    for member_out, member in zip(data["members"], members):
-        member_out["student"] = shape(member.student, member.position.title)
+    data["members"] = [_member_out(member, privileged) for member in members]
     return data
 
 
@@ -381,3 +402,422 @@ def delete_committee(
     db.delete(committee)
     db.commit()
     return {"deleted": True, "id": str(committee.id)}
+
+
+# ---------------------------------------------------------------------------
+# Positions (Phase 12 Step 2)
+# ---------------------------------------------------------------------------
+
+
+class PositionCreate(BaseModel):
+    """Create a position inside a committee."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=100)
+    title_bn: str | None = Field(default=None, max_length=100)
+    max_members: int | None = Field(default=None, ge=1)
+    sort_order: int = Field(default=0)
+
+
+class PositionUpdate(BaseModel):
+    """Partial position update."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=100)
+    title_bn: str | None = Field(default=None, max_length=100)
+    max_members: int | None = Field(default=None, ge=1)
+    sort_order: int | None = None
+
+
+def _get_position_or_404(
+    db: Session, committee: Committee, position_id: UUID
+) -> CommitteePosition:
+    position = (
+        db.query(CommitteePosition)
+        .filter_by(id=position_id, committee_id=committee.id)
+        .first()
+    )
+    if position is None:
+        raise HTTPException(
+            status_code=404, detail="Position not found in this committee."
+        )
+    return position
+
+
+@router.post("/{committee_id}/positions", status_code=201)
+def create_position(
+    request: Request,
+    committee_id: UUID,
+    payload: PositionCreate,
+    current_user: User = Depends(require_permission("committees.manage")),
+    db: Session = Depends(get_db),
+):
+    """Add a position to a committee."""
+    committee = _get_committee_or_404(db, committee_id)
+    position = CommitteePosition(
+        committee_id=committee.id,
+        title=payload.title.strip(),
+        title_bn=(payload.title_bn or "").strip() or None,
+        max_members=payload.max_members,
+        sort_order=payload.sort_order,
+    )
+    db.add(position)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="A position with this title already exists in the committee.",
+        )
+    record_audit(
+        db,
+        "committee_positions.created",
+        user_id=current_user.id,
+        resource_type="committee_position",
+        resource_id=position.id,
+        details={
+            "committee_id": str(committee.id),
+            "committee_name": committee.name,
+            "title": position.title,
+            "max_members": position.max_members,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(position)
+    return _position_out(position)
+
+
+@router.patch("/{committee_id}/positions/{position_id}")
+def update_position(
+    request: Request,
+    committee_id: UUID,
+    position_id: UUID,
+    payload: PositionUpdate,
+    current_user: User = Depends(require_permission("committees.manage")),
+    db: Session = Depends(get_db),
+):
+    """Edit a position (field-level audit)."""
+    committee = _get_committee_or_404(db, committee_id)
+    position = _get_position_or_404(db, committee, position_id)
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(
+            status_code=400,
+            detail="No editable field was provided.",
+        )
+    if "title" in changes:
+        changes["title"] = changes["title"].strip()
+        clash = (
+            db.query(CommitteePosition)
+            .filter(
+                CommitteePosition.committee_id == committee.id,
+                CommitteePosition.id != position.id,
+                func.lower(CommitteePosition.title) == changes["title"].lower(),
+            )
+            .first()
+        )
+        if clash is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="A position with this title already exists in the committee.",
+            )
+    if "title_bn" in changes and changes["title_bn"] is not None:
+        changes["title_bn"] = changes["title_bn"].strip() or None
+    if "max_members" in changes and changes["max_members"] is not None:
+        if len(position.members) > changes["max_members"]:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "max_members cannot be lower than the number of "
+                    "members already in this position."
+                ),
+            )
+    changed_fields = sorted(changes.keys())
+    old_values = {field: getattr(position, field) for field in changed_fields}
+    for field, value in changes.items():
+        setattr(position, field, value)
+    record_audit(
+        db,
+        "committee_positions.updated",
+        user_id=current_user.id,
+        resource_type="committee_position",
+        resource_id=position.id,
+        details={
+            "committee_id": str(committee.id),
+            "title": position.title,
+            "changed": [
+                {
+                    "field": field,
+                    "old_value": _json_value(old_values[field]),
+                    "new_value": _json_value(changes[field]),
+                }
+                for field in changed_fields
+            ],
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(position)
+    return _position_out(position)
+
+
+@router.delete("/{committee_id}/positions/{position_id}")
+def delete_position(
+    request: Request,
+    committee_id: UUID,
+    position_id: UUID,
+    current_user: User = Depends(require_permission("committees.manage")),
+    db: Session = Depends(get_db),
+):
+    """Delete a position that has no members assigned."""
+    committee = _get_committee_or_404(db, committee_id)
+    position = _get_position_or_404(db, committee, position_id)
+    if position.members:
+        raise HTTPException(
+            status_code=409,
+            detail="A position with members cannot be deleted.",
+        )
+    record_audit(
+        db,
+        "committee_positions.deleted",
+        user_id=current_user.id,
+        resource_type="committee_position",
+        resource_id=position.id,
+        details={
+            "committee_id": str(committee.id),
+            "title": position.title,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.delete(position)
+    db.commit()
+    return {"deleted": True, "id": str(position.id)}
+
+
+# ---------------------------------------------------------------------------
+# Member assignments (Phase 12 Step 2)
+# ---------------------------------------------------------------------------
+
+
+class MemberAssignRequest(BaseModel):
+    """Assign a student to a position."""
+
+    student_id: UUID
+    position_id: UUID
+
+
+class MemberChangeRequest(BaseModel):
+    """Move a member to another position in the same committee."""
+
+    position_id: UUID
+
+
+def _check_term_overlap(
+    db: Session,
+    student_id: UUID,
+    committee: Committee,
+    title: str,
+    exclude_member_id: UUID | None = None,
+) -> None:
+    """409 when the student already holds this title in an
+    overlapping-term committee (another committee only)."""
+    query = (
+        db.query(CommitteeMember)
+        .join(
+            CommitteePosition,
+            CommitteePosition.id == CommitteeMember.position_id,
+        )
+        .join(Committee, Committee.id == CommitteeMember.committee_id)
+        .filter(
+            CommitteeMember.student_id == student_id,
+            CommitteeMember.committee_id != committee.id,
+            func.lower(CommitteePosition.title) == title.lower(),
+            Committee.term_start <= committee.term_end,
+            Committee.term_end >= committee.term_start,
+        )
+    )
+    if exclude_member_id is not None:
+        query = query.filter(CommitteeMember.id != exclude_member_id)
+    if query.first() is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This student already holds the same position in "
+                "another committee whose term overlaps this one."
+            ),
+        )
+
+
+def _check_capacity(db: Session, position: CommitteePosition) -> None:
+    """409 when the position's max_members is already reached."""
+    if position.max_members is not None and (
+        len(position.members) >= position.max_members
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=f"The position '{position.title}' is already full.",
+        )
+
+
+@router.post("/{committee_id}/members", status_code=201)
+def assign_member(
+    request: Request,
+    committee_id: UUID,
+    payload: MemberAssignRequest,
+    current_user: User = Depends(require_permission("committees.manage")),
+    db: Session = Depends(get_db),
+):
+    """Assign a student to a position in this committee."""
+    committee = _get_committee_or_404(db, committee_id)
+    position = _get_position_or_404(db, committee, payload.position_id)
+    student = db.get(Student, payload.student_id)
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student not found.")
+    if not student.is_active:
+        raise HTTPException(
+            status_code=409,
+            detail="An inactive student cannot be assigned to a position.",
+        )
+    existing = (
+        db.query(CommitteeMember)
+        .filter_by(committee_id=committee.id, student_id=student.id)
+        .first()
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This student already holds a position in this committee.",
+        )
+    _check_capacity(db, position)
+    _check_term_overlap(db, student.id, committee, position.title)
+    member = CommitteeMember(
+        committee_id=committee.id,
+        position_id=position.id,
+        student_id=student.id,
+    )
+    db.add(member)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This student already holds a position in this committee.",
+        )
+    record_audit(
+        db,
+        "committee_members.assigned",
+        user_id=current_user.id,
+        resource_type="committee_member",
+        resource_id=member.id,
+        details={
+            "committee_id": str(committee.id),
+            "committee_name": committee.name,
+            "university_student_id": student.university_student_id,
+            "position": position.title,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(member)
+    privileged = can_view_student_sensitive(current_user, db)
+    return _member_out(member, privileged)
+
+
+@router.patch("/{committee_id}/members/{member_id}")
+def change_member_position(
+    request: Request,
+    committee_id: UUID,
+    member_id: UUID,
+    payload: MemberChangeRequest,
+    current_user: User = Depends(require_permission("committees.manage")),
+    db: Session = Depends(get_db),
+):
+    """Move a member to another position in the same committee."""
+    committee = _get_committee_or_404(db, committee_id)
+    member = (
+        db.query(CommitteeMember)
+        .filter_by(id=member_id, committee_id=committee.id)
+        .first()
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Committee member not found.")
+    new_position = _get_position_or_404(db, committee, payload.position_id)
+    if new_position.id == member.position_id:
+        raise HTTPException(
+            status_code=400,
+            detail="The member already holds this position.",
+        )
+    _check_capacity(db, new_position)
+    _check_term_overlap(
+        db,
+        member.student_id,
+        committee,
+        new_position.title,
+        exclude_member_id=member.id,
+    )
+    old_title = member.position.title
+    member.position_id = new_position.id
+    record_audit(
+        db,
+        "committee_members.position_changed",
+        user_id=current_user.id,
+        resource_type="committee_member",
+        resource_id=member.id,
+        details={
+            "committee_id": str(committee.id),
+            "university_student_id": member.student.university_student_id,
+            "changed": [
+                {
+                    "field": "position",
+                    "old_value": old_title,
+                    "new_value": new_position.title,
+                }
+            ],
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(member)
+    privileged = can_view_student_sensitive(current_user, db)
+    return _member_out(member, privileged)
+
+
+@router.delete("/{committee_id}/members/{member_id}")
+def remove_member(
+    request: Request,
+    committee_id: UUID,
+    member_id: UUID,
+    current_user: User = Depends(require_permission("committees.manage")),
+    db: Session = Depends(get_db),
+):
+    """Remove a member from the committee (obyaahoti)."""
+    committee = _get_committee_or_404(db, committee_id)
+    member = (
+        db.query(CommitteeMember)
+        .filter_by(id=member_id, committee_id=committee.id)
+        .first()
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Committee member not found.")
+    record_audit(
+        db,
+        "committee_members.removed",
+        user_id=current_user.id,
+        resource_type="committee_member",
+        resource_id=member.id,
+        details={
+            "committee_id": str(committee.id),
+            "committee_name": committee.name,
+            "university_student_id": member.student.university_student_id,
+            "position": member.position.title,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.delete(member)
+    db.commit()
+    return {"deleted": True, "id": str(member.id)}

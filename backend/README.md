@@ -271,6 +271,29 @@ real database connection (`pg_ctlcluster 16 main start`).
   active Executive and one active Advisory council coexist.
   `committee_type` lives on the `committees` table (migration
   `de49ee1d308b`, server default `executive`).
+
+## Committee positions & members (Phase 12 Step 2)
+
+- `POST /committees/{id}/positions` (`committees.manage`) —
+  create a position (`title`, `title_bn`, `max_members`,
+  `sort_order`); `PATCH /committees/{id}/positions/{position_id}`
+  — edit with field-level audit; `DELETE` — only when no
+  members are assigned (409 otherwise). A duplicate title in
+  the same committee answers 409; `max_members` cannot be
+  lowered below the current member count.
+- `POST /committees/{id}/members` (`committees.manage`) —
+  assign a student to a position; `PATCH
+  /committees/{id}/members/{member_id}` — move to another
+  position in the same committee (old -> new position audited);
+  `DELETE` — remove from the committee (obyaahoti).
+- **409 guards:** inactive students cannot be assigned; one
+  student holds at most one position per committee (unique
+  constraint backstop); a full position (`max_members`
+  reached) rejects new members; the same position title in two
+  committees with overlapping terms is rejected.
+- Every position/member change is audited
+  (`committee_positions.created/updated/deleted`,
+  `committee_members.assigned/position_changed/removed`).
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
