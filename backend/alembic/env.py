@@ -25,7 +25,10 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.database_url)
+# alembic.ini is read with configparser interpolation, so literal %
+# characters in the URL (e.g. %3D in ?options=endpoint%3D...) must be
+# escaped as %% here; configparser restores them when reading.
+config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
