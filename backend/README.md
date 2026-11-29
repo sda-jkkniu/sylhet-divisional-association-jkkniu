@@ -363,6 +363,19 @@ real database connection (`pg_ctlcluster 16 main start`).
   basic columns otherwise.
 - Every registration change is audited
   (`event_registrations.registered/cancelled/attended`).
+
+## Event RBAC, public sync & audit (Phase 13 Step 3)
+
+- The public event shape now carries `registrations_count`
+  (registered + attended) — a bare number, never any
+  participant's personal information. Draft and cancelled
+  events stay hidden from `/public/events` and the homepage;
+  published / ongoing / completed are visible.
+- RBAC matrix verified over all write endpoints (create,
+  edit, delete, admin registration, attendance): only
+  Super Admin, President, General Secretary, Website
+  Operations Coordinator and Event Manager may write;
+  Member and Technical Team get 403, unauthenticated 401.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
