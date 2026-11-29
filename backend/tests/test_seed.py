@@ -26,7 +26,7 @@ TEST_DB = "sda_test"
 
 EXPECTED_CREATED_FIRST_RUN = {
     "districts": 4,
-    "departments": 4,
+    "departments": 25,
     "roles": 9,
     "permissions": 22,
     "students": 3,
@@ -130,3 +130,59 @@ def test_seed_sync_removes_stale_role_permissions(session):
     again = run_seed(session)
     assert again["role_permissions_created"] == 0
     assert again["role_permissions_removed"] == 0
+
+
+def _wipe_all_seed_data(session):
+    """Empty the throwaway DB (these tests run last in the module)."""
+    for table in reversed(Base.metadata.sorted_tables):
+        session.execute(table.delete())
+    session.flush()
+
+
+def test_full_department_list_is_25_bilingual_unique(session):
+    """Phase 17 Step 2 — 25 departments, 6 faculties, EN + BN names."""
+    from app.db.models.reference import Department
+    from scripts.seed import DEPARTMENTS, seed_departments
+
+    assert len(DEPARTMENTS) == 25
+    codes = [code for _, _, code in DEPARTMENTS]
+    assert len(set(codes)) == 25, "department codes must be unique"
+    names = [name for name, _, _ in DEPARTMENTS]
+    assert len(set(names)) == 25, "department names must be unique"
+    assert all(
+        name_bn for _, name_bn, _ in DEPARTMENTS
+    ), "every dept needs a Bengali name"
+    # Founder-confirmed facts: EEE exists, Mathematics does not.
+    assert "EEE" in codes and "MAT" not in codes
+    assert any(
+        name == "Electrical and Electronic Engineering" for name, _, _ in DEPARTMENTS
+    )
+    assert not any("Mathematics" in name for name, _, _ in DEPARTMENTS)
+
+    _wipe_all_seed_data(session)
+    first = seed_departments(session)
+    assert first["departments_created"] == 25, first
+    assert session.query(Department).count() == 25
+    eng = session.query(Department).filter_by(code="ENG").one()
+    assert eng.name == "English Language and Literature"
+    assert eng.name_bn == "ইংরেজি ভাষা ও সাহিত্য"
+    # Second run: nothing new, nothing renamed again (idempotent).
+    second = seed_departments(session)
+    assert second == {"departments_created": 0, "departments_updated": 0}, second
+
+
+def test_departments_seed_renames_old_english_row(session):
+    """Phase 17 Step 2 — the old 4-dept seed's 'English' is renamed, not duplicated."""
+    from app.db.models.reference import Department
+    from scripts.seed import seed_departments
+
+    _wipe_all_seed_data(session)
+    session.add(Department(name="English", name_bn="ইংরেজি", code="ENG"))
+    session.flush()
+    result = seed_departments(session)
+    assert result["departments_created"] == 24, result
+    assert result["departments_updated"] == 1, result
+    assert session.query(Department).count() == 25
+    assert session.query(Department).filter_by(name="English").count() == 0
+    eng = session.query(Department).filter_by(code="ENG").one()
+    assert eng.name == "English Language and Literature"

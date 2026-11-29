@@ -366,4 +366,12 @@ def test_gallery_and_reference(client):
     departments = client.get("/api/v1/public/reference/departments")
     assert departments.status_code == 200
     codes = {d["code"] for d in departments.json()["items"]}
-    assert codes == {"STAT", "CSE", "ENG", "ECO"}
+    # Phase 17 Step 2 — the full 25-department JKKNIU list.
+    assert codes == {
+        "BAN", "ENG", "TPS", "MUS", "FMS", "PHI", "HIS",
+        "CSE", "EEE", "ESE", "STAT",
+        "AIS", "FIN", "HRM", "MGT", "MKT",
+        "ECO", "PAG", "LGUD", "FOL", "ANT", "POP", "SOC",
+        "FAR", "LAW",
+    }
+    assert len(codes) == 25
