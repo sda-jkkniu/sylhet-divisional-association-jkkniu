@@ -154,6 +154,20 @@ real database connection (`pg_ctlcluster 16 main start`).
   insert still answers 409. Edit/deactivate audits record every
   changed field as `old_value` → `new_value` (including the consent
   flags `public_directory_consent` and `profile_photo_consent`).
+- Step 3 bulk import/export (new deps `openpyxl`, `python-multipart`):
+  `GET /students/import/template` (CSV, or XLSX with `?format=xlsx`)
+  downloads the empty template with the exact headers plus one
+  [MOCK] example row; `POST /students/import/preview` validates a
+  CSV/XLSX file (max 5 MB, max 1000 rows) and reports valid/invalid
+  rows, per-row errors and in-file/database duplicates without
+  writing anything; `POST /students/import` inserts only the valid
+  rows (one `students.imported` audit row each, `source: bulk_import`);
+  `GET /students/export` downloads the filtered list as CSV with
+  the same privacy shaping as the list endpoint. Import columns:
+  full_name, full_name_bn, department_code, session, district_name,
+  upazila, university_student_id, phone, email, current_address,
+  permanent_address, status (current/alumni), public_directory_consent,
+  profile_photo_consent (TRUE/FALSE).
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

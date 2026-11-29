@@ -289,28 +289,22 @@ def create_student(
     return _full_out(student, positions.get(student.id))
 
 
-@router.get("")
-def list_students(
-    q: str | None = Query(default=None, description="Search by name"),
-    department: str | None = Query(
-        default=None, description="Department code, e.g. STAT"
-    ),
-    session: str | None = Query(default=None, description="Academic session"),
-    district: str | None = Query(
-        default=None, description="District name, e.g. Sylhet"
-    ),
-    status: StudentStatus | None = Query(default=None),
-    include_inactive: bool = Query(
-        default=False,
-        description="Privileged roles only; ignored for other viewers.",
-    ),
-    limit: int = Query(default=20, ge=1),
-    offset: int = Query(default=0, ge=0),
-    current_user: User = Depends(require_permission("students.view")),
-    db: Session = Depends(get_db),
+def _student_list_query(
+    db: Session,
+    privileged: bool,
+    q: str | None = None,
+    department: str | None = None,
+    session: str | None = None,
+    district: str | None = None,
+    status: StudentStatus | None = None,
+    include_inactive: bool = False,
 ):
-    """List students, paginated, with search and filters."""
-    privileged = can_view_student_sensitive(current_user, db)
+    """Shared filtered student query (list endpoint + CSV export).
+
+    The ``privileged`` flag drives the privacy rules: only
+    executive/admin roles see inactive students (and only when they
+    ask for them) and may search by student ID or email.
+    """
     query = db.query(Student).join(Department, Department.id == Student.department_id)
     if not (privileged and include_inactive):
         query = query.filter(Student.is_active.is_(True))
@@ -337,6 +331,41 @@ def list_students(
         )
     if status is not None:
         query = query.filter(Student.status == status)
+    return query
+
+
+@router.get("")
+def list_students(
+    q: str | None = Query(default=None, description="Search by name"),
+    department: str | None = Query(
+        default=None, description="Department code, e.g. STAT"
+    ),
+    session: str | None = Query(default=None, description="Academic session"),
+    district: str | None = Query(
+        default=None, description="District name, e.g. Sylhet"
+    ),
+    status: StudentStatus | None = Query(default=None),
+    include_inactive: bool = Query(
+        default=False,
+        description="Privileged roles only; ignored for other viewers.",
+    ),
+    limit: int = Query(default=20, ge=1),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(require_permission("students.view")),
+    db: Session = Depends(get_db),
+):
+    """List students, paginated, with search and filters."""
+    privileged = can_view_student_sensitive(current_user, db)
+    query = _student_list_query(
+        db,
+        privileged=privileged,
+        q=q,
+        department=department,
+        session=session,
+        district=district,
+        status=status,
+        include_inactive=include_inactive,
+    )
     total = query.count()
     limit = _clamp_limit(limit)
     rows = query.order_by(Student.full_name).offset(offset).limit(limit).all()

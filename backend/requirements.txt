@@ -20,3 +20,7 @@ bcrypt==4.3.0
 
 # Phase 7 Step 1 — Database migrations.
 alembic==1.14.0
+
+# Phase 10 Step 3 — Bulk import/export (CSV + Excel parsing, file uploads).
+openpyxl==3.1.5
+python-multipart==0.0.20
