@@ -1,4 +1,12 @@
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 
 // Temporary Phase 5 D1/D2 verification page.
 // The full homepage (D5) replaces this in a later step.
@@ -20,6 +28,18 @@ export default function Home() {
         <Button variant="accent">নোটিশ দেখুন</Button>
         <Button variant="outline">আমাদের সম্পর্কে</Button>
       </div>
+      <Card className="w-full max-w-md text-left">
+        <CardHeader>
+          <CardTitle>নোটিশ</CardTitle>
+          <CardDescription>Design System যাচাই — Card ও Badge</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Badge variant="active">সক্রিয়</Badge>
+          <Badge variant="pending">অপেক্ষমাণ</Badge>
+          <Badge variant="review">পর্যালোচনাধীন</Badge>
+          <Badge variant="rejected">বাতিল</Badge>
+        </CardContent>
+      </Card>
       <p className="text-sm text-muted">
         Design System: Navy #0F2A44 · Green #2E7D5B · Noto Sans Bengali + Inter
       </p>
