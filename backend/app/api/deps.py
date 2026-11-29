@@ -18,11 +18,36 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.security import decode_access_token
-from app.db.models.access import Permission, RolePermission, UserRole
+from app.db.models.access import Permission, Role, RolePermission, UserRole
 from app.db.models.identity import User
 from app.db.session import get_db
 
 settings = get_settings()
+
+# Roles allowed to see restricted student fields — phone, email,
+# university student ID, district, upazila, addresses (Phase 10
+# Step 1, Founder decision 2026-11-29). Every other role with
+# students.view (e.g. Member) gets only the basic student shape.
+SENSITIVE_STUDENT_ROLES = {
+    "super_admin",
+    "president",
+    "general_secretary",
+    "student_data_manager",
+}
+
+
+def can_view_student_sensitive(user: User, db: Session) -> bool:
+    """True when the user holds an executive/admin role (above)."""
+    return (
+        db.query(UserRole)
+        .join(Role, Role.id == UserRole.role_id)
+        .filter(
+            UserRole.user_id == user.id,
+            Role.name.in_(SENSITIVE_STUDENT_ROLES),
+        )
+        .first()
+        is not None
+    )
 
 
 def _token_from_request(request: Request) -> str | None:

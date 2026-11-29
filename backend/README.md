@@ -126,6 +126,30 @@ real database connection (`pg_ctlcluster 16 main start`).
   `{"total", "limit", "offset", "items"}`. Students also filter by
   `?department=` (code, e.g. STAT), `?session=` and `?status=`.
 
+## Student API (Phase 10 Step 1)
+
+- Admin student management, all under `/api/v1/students`, login
+  required: `POST /students` (`students.create`), `GET /students`
+  and `GET /students/{id}` (`students.view`), `PATCH /students/{id}`
+  and `DELETE /students/{id}` (`students.edit`). Create/edit belong
+  to Super Admin and Student/Data Manager only.
+- List: `?q=` search, `?department=` (code), `?session=`,
+  `?district=` (name), `?status=` (current/alumni), `?limit=` (clamped
+  to 50), `?offset=`; `?include_inactive=true` shows deactivated
+  students to privileged roles only.
+- Privacy: sensitive fields (phone, email, university student ID,
+  district, upazila, addresses) are returned only to Super Admin,
+  President, General Secretary and Student/Data Manager. A Member
+  (or any other `students.view` holder) gets the basic shape only,
+  searches by name only, and never sees deactivated students.
+- Duplicates: a taken university student ID or email answers 409
+  (`conflict`). `DELETE` is a soft-delete (`is_active=false`,
+  never hard-deleted); `PATCH {"is_active": true}` reactivates.
+  Create/update/deactivate write audit rows (`students.created`,
+  `students.updated`, `students.deactivated`).
+- Departments are reference data in `scripts/seed.py` — adding a
+  department later needs no code change, only a seed entry.
+
 ## Hosted database (Neon, Phase 7 Step 3)
 
 Production database: Neon PostgreSQL (Free Tier, OD-03). The

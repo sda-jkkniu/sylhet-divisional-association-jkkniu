@@ -77,6 +77,11 @@ class Student(Base, UUIDMixin, TimestampMixin):
     profile_photo_consent: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
+    """Soft-delete flag (Phase 10 Step 1). False = deactivated, never
+    hard-deleted; lists hide inactive students by default."""
 
     department: Mapped[Department] = relationship(back_populates="students")
     district: Mapped[District] = relationship(back_populates="students")

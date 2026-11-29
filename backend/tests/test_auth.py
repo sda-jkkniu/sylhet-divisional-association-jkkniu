@@ -269,9 +269,9 @@ def make_user_with_role(db, role_name, email):
 def test_rbac_member_can_view_students_but_not_memberships(client, db):
     make_user_with_role(db, "member", "member@example.invalid")
     assert login(client, email="member@example.invalid").status_code == 200
-    # Member has students.view — the placeholder answers 501, meaning
-    # the permission gate passed.
-    assert client.get("/api/v1/students").status_code == 501
+    # Member has students.view — the real list now answers 200 with
+    # the basic (privacy-safe) shape.
+    assert client.get("/api/v1/students").status_code == 200
     denied = client.get("/api/v1/memberships")
     assert denied.status_code == 403, denied.text
     assert denied.json()["error"]["code"] == "forbidden"
@@ -282,7 +282,7 @@ def test_rbac_member_can_view_students_but_not_memberships(client, db):
 def test_rbac_president_matrix(client, db):
     make_user_with_role(db, "president", "president@example.invalid")
     assert login(client, email="president@example.invalid").status_code == 200
-    assert client.get("/api/v1/students").status_code == 501
+    assert client.get("/api/v1/students").status_code == 200
     assert client.get("/api/v1/memberships").status_code == 501
     assert client.get("/api/v1/committees").status_code == 501
 
