@@ -9,11 +9,12 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 import app.db.models  # noqa: F401  (registers models with Base.metadata)
 from app.core.config import get_settings
 from app.db.base import Base
-from app.db.models.access import Permission, Role
+from app.db.models.access import Permission, Role, RolePermission
 from app.db.models.committee import Committee
 from app.db.models.content import Event, Notice
 from app.db.models.identity import Student, User
@@ -51,7 +52,7 @@ def engine():
     with admin.connect() as conn:
         conn.execute(text(f'DROP DATABASE IF EXISTS "{TEST_DB}"'))
         conn.execute(text(f'CREATE DATABASE "{TEST_DB}"'))
-    test_engine = create_engine(f"{base_url}/{TEST_DB}")
+    test_engine = create_engine(f"{base_url}/{TEST_DB}", poolclass=NullPool)
     Base.metadata.create_all(test_engine)
     yield test_engine
     test_engine.dispose()
@@ -111,3 +112,21 @@ def test_seed_partial_index_blocks_second_live_membership(session):
     session.add(extra)
     with pytest.raises(IntegrityError):
         session.flush()
+
+
+def test_seed_sync_removes_stale_role_permissions(session):
+    """A changed matrix is applied by re-running the seed."""
+    run_seed(session)
+    member = session.query(Role).filter_by(name="member").one()
+    events_view = session.query(Permission).filter_by(name="events.view").one()
+    # A stale assignment the matrix no longer grants.
+    session.add(RolePermission(role_id=member.id, permission_id=events_view.id))
+    session.commit()
+    counts = run_seed(session)
+    assert counts["role_permissions_removed"] == 1
+    assert counts["role_permissions_created"] == 0
+    assert session.query(RolePermission).filter_by(role_id=member.id).count() == 1
+    # A further run is a no-op for the matrix too.
+    again = run_seed(session)
+    assert again["role_permissions_created"] == 0
+    assert again["role_permissions_removed"] == 0
