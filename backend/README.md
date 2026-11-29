@@ -168,6 +168,23 @@ real database connection (`pg_ctlcluster 16 main start`).
   upazila, university_student_id, phone, email, current_address,
   permanent_address, status (current/alumni), public_directory_consent,
   profile_photo_consent (TRUE/FALSE).
+
+## Member API (Phase 11 Step 1)
+
+- `GET /members/me` — the caller's own linked student record
+  (full shape — own data). 404 when no student is linked to the
+  account or the linked student is deactivated.
+- `PATCH /members/me` — a Member updates only the five OD-09
+  fields: `phone`, `email`, `current_address`,
+  `public_directory_consent`, `profile_photo_consent`. Any other
+  field is rejected (422); a taken email answers 409. Every change
+  writes a `members.profile_updated` audit row with
+  `old_value` → `new_value` per field.
+- `POST /students/{id}/link-user` (`students.edit`) — link an
+  existing login account to a student. One account per student
+  and one student per account (unique `users.student_id`,
+  migration `1b2085fd15d6`); conflicts answer 409; audited as
+  `students.user_linked`.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

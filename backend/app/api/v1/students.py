@@ -490,3 +490,59 @@ def deactivate_student(
         db.refresh(student)
     positions = _current_position_titles(db)
     return _full_out(student, positions.get(student.id))
+
+
+class LinkUserRequest(BaseModel):
+    """Link an existing login account to a student record."""
+
+    user_id: UUID
+
+
+@router.post("/{student_id}/link-user")
+def link_user_to_student(
+    request: Request,
+    student_id: UUID,
+    payload: LinkUserRequest,
+    current_user: User = Depends(require_permission("students.edit")),
+    db: Session = Depends(get_db),
+):
+    """Link a login account to a student (Phase 11 Step 1).
+
+    One account belongs to at most one student and one student has
+    at most one account — both directions are checked here and
+    enforced by the unique constraint on ``users.student_id``.
+    """
+    student = db.get(Student, student_id)
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student not found.")
+    user = db.get(User, payload.user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if user.student_id is not None and user.student_id != student.id:
+        raise HTTPException(
+            status_code=409,
+            detail="This user account is already linked to another student.",
+        )
+    if student.user_account is not None and student.user_account.id != user.id:
+        raise HTTPException(
+            status_code=409,
+            detail="This student is already linked to another user account.",
+        )
+    user.student_id = student.id
+    record_audit(
+        db,
+        "students.user_linked",
+        user_id=current_user.id,
+        resource_type="student",
+        resource_id=student.id,
+        details={
+            "university_student_id": student.university_student_id,
+            "linked_user_id": str(user.id),
+            "linked_user_email": user.email,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(student)
+    positions = _current_position_titles(db)
+    return _full_out(student, positions.get(student.id))
