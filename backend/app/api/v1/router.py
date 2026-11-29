@@ -10,6 +10,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     auth,
     committees,
+    events,
     health,
     member,
     memberships,
@@ -30,3 +31,4 @@ router.include_router(students.router)
 router.include_router(member.router)
 router.include_router(memberships.router)
 router.include_router(committees.router)
+router.include_router(events.router)

@@ -37,11 +37,13 @@ from app.db.models.committee import (
 )
 from app.db.models.content import (
     Event,
+    EventRegistration,
     EventStatus,
     GalleryAlbum,
     GalleryMedia,
     News,
     Notice,
+    RegistrationStatus,
 )
 from app.db.models.identity import Student
 from app.db.models.membership import Membership, MembershipStatus
@@ -102,8 +104,26 @@ def _news_out(article: News, detail: bool = False) -> dict:
     return body
 
 
-def _event_out(event: Event, detail: bool = False) -> dict:
-    """Public shape of an event — no internal fields."""
+def _event_out(event: Event, db: Session, detail: bool = False) -> dict:
+    """Public shape of an event — no internal fields.
+
+    ``registrations_count`` is the number of active participants
+    (registered + attended) — a bare count, never any
+    participant's personal information.
+    """
+    registrations_count = (
+        db.query(func.count(EventRegistration.id))
+        .filter(
+            EventRegistration.event_id == event.id,
+            EventRegistration.status.in_(
+                (
+                    RegistrationStatus.REGISTERED,
+                    RegistrationStatus.ATTENDED,
+                )
+            ),
+        )
+        .scalar()
+    )
     body: dict = {
         "id": event.id,
         "title": event.title,
@@ -112,6 +132,7 @@ def _event_out(event: Event, detail: bool = False) -> dict:
         "location": event.location,
         "status": event.status.value,
         "cover_image_url": event.cover_image_url,
+        "registrations_count": registrations_count,
     }
     if detail:
         body["description"] = event.description
@@ -277,7 +298,7 @@ def get_home(db: Session = Depends(get_db)) -> dict:
     }
     return {
         "notices": [_notice_out(notice) for notice in notices],
-        "events": [_event_out(event) for event in events],
+        "events": [_event_out(event, db) for event in events],
         "current_committee": (
             _committee_out(db, current) if current is not None else None
         ),
@@ -372,7 +393,7 @@ def list_events(
     query = db.query(Event).filter(Event.status.in_(PUBLIC_EVENT_STATUSES))
     total = query.count()
     rows = query.order_by(Event.event_date.desc()).limit(limit).offset(offset).all()
-    return _page([_event_out(row) for row in rows], total, limit, offset)
+    return _page([_event_out(row, db) for row in rows], total, limit, offset)
 
 
 @router.get("/events/{event_id}")
@@ -385,7 +406,7 @@ def get_event(event_id: UUID, db: Session = Depends(get_db)) -> dict:
     )
     if event is None:
         raise HTTPException(status_code=404, detail="Event not found.")
-    return _event_out(event, detail=True)
+    return _event_out(event, db, detail=True)
 
 
 @router.get("/committees")

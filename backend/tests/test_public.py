@@ -138,8 +138,12 @@ def _add_news(db, title, published):
 
 
 def _add_event(db, title, status):
+    import re
+
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     event = Event(
         title=title,
+        slug=slug,
         event_date=datetime.now(timezone.utc) + timedelta(days=10),
         location="[TEST] Campus",
         status=status,

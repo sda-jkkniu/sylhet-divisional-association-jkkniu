@@ -311,6 +311,71 @@ real database connection (`pg_ctlcluster 16 main start`).
   previous same-type current committee
   (`committees.current_changed`), rename writes
   `committees.updated` with `old_value` -> `new_value`.
+
+## Event API (Phase 13 Step 1)
+
+- `POST /events` (`events.create`) — create an event; it
+  always starts as `draft`. `slug` is auto-generated from the
+  title (unique, 409 on a clash) or supplied explicitly
+  (lowercase letters/digits/hyphens, 400 otherwise).
+- `GET /events` / `GET /events/{id-or-slug}`
+  (`events.view`) — list (filters `status`, name search,
+  `upcoming`) and detail, by UUID id or by slug.
+- `PATCH /events/{id-or-slug}` (`events.edit`) — partial
+  update with field-level audit. Status follows the lifecycle
+  `draft -> published -> ongoing -> completed` (any
+  non-terminal status may go `cancelled`; `completed` and
+  `cancelled` are terminal — 409 otherwise). A title change
+  never renames the slug; `end_time` must be on or after
+  `event_date` (400); `max_participants` cannot drop below
+  the active registration count (409).
+- `DELETE /events/{id-or-slug}` (`events.edit`) — only a
+  draft event with no registrations (409 otherwise), audited
+  as `events.deleted`.
+- New columns (migration `d98159a95dc5`): `slug` (unique,
+  backfilled from existing titles), `end_time`,
+  `description_bn`. The seed event's slug is
+  `mock-sample-orientation-event`.
+
+## Event registration & attendance (Phase 13 Step 2)
+
+- `POST /events/{id}/register` — member self-service: the
+  caller's own linked student record (404 when unlinked, 401
+  when unauthenticated). `DELETE /events/{id}/register` —
+  cancel your own registration (frees the seat); a cancelled
+  registration can be re-registered (the same row flips back
+  to `registered`).
+- `POST /events/{id}/registrations` (`events.edit`) —
+  admin/organiser registers any active student.
+- **409 guards:** event must be `published`/`ongoing`
+  (draft/cancelled/completed rejected), `registration_open`
+  must be true, the event must not have ended, the student
+  must be active, the seat count (`registered` + `attended`
+  only) must stay within `max_participants`, and a student
+  cannot register twice.
+- `GET /events/{id}/registrations` (`events.view`) — the
+  participant list (status filter, privacy-shaped like the
+  student list). `PATCH
+  /events/{id}/registrations/{reg_id}` (`events.edit`) —
+  mark `attended` (only from `registered`, 409 otherwise).
+  `GET /events/{id}/registrations/export` (`events.view`) —
+  CSV download, privileged columns for executive roles,
+  basic columns otherwise.
+- Every registration change is audited
+  (`event_registrations.registered/cancelled/attended`).
+
+## Event RBAC, public sync & audit (Phase 13 Step 3)
+
+- The public event shape now carries `registrations_count`
+  (registered + attended) — a bare number, never any
+  participant's personal information. Draft and cancelled
+  events stay hidden from `/public/events` and the homepage;
+  published / ongoing / completed are visible.
+- RBAC matrix verified over all write endpoints (create,
+  edit, delete, admin registration, attendance): only
+  Super Admin, President, General Secretary, Website
+  Operations Coordinator and Event Manager may write;
+  Member and Technical Team get 403, unauthenticated 401.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
