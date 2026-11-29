@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # attempts inside 15 minutes lock the account for 15 minutes.
     max_failed_logins: int = 5
     lockout_minutes: int = 15
+    # Password reset tokens (Phase 8 Step 2, Phase 2 decision):
+    # 1 hour, single-use, stored hashed.
+    reset_token_expire_minutes: int = 60
 
     next_public_api_url: str = "http://localhost:8000"
 
