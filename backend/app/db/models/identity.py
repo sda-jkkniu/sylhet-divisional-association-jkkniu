@@ -11,7 +11,7 @@ import enum
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDMixin, str_enum_values
@@ -19,6 +19,7 @@ from app.db.base import Base, TimestampMixin, UUIDMixin, str_enum_values
 if TYPE_CHECKING:
     from app.db.models.access import UserRole
     from app.db.models.audit import AuditLog
+    from app.db.models.auth import RefreshToken
     from app.db.models.committee import CommitteeMember
     from app.db.models.content import EventRegistration
     from app.db.models.membership import Membership
@@ -101,9 +102,19 @@ class User(Base, UUIDMixin, TimestampMixin):
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # Brute-force protection (Phase 8 Step 1): count failed logins
+    # inside a 15-minute window; at 5 failures the account locks
+    # until locked_until. A successful login resets all three.
+    failed_login_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    last_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     # foreign_keys is needed: user_roles has two FKs to users
     # (user_id and assigned_by_id); this relationship uses user_id.
     user_roles: Mapped[list[UserRole]] = relationship(
         back_populates="user", foreign_keys="UserRole.user_id"
     )
     audit_logs: Mapped[list[AuditLog]] = relationship(back_populates="user")
+    refresh_tokens: Mapped[list[RefreshToken]] = relationship(back_populates="user")
