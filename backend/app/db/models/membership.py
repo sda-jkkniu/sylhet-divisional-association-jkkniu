@@ -24,7 +24,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UUIDMixin
+from app.db.base import Base, TimestampMixin, UUIDMixin, str_enum_values
 
 if TYPE_CHECKING:
     from app.db.models.identity import Student
@@ -67,7 +67,12 @@ class Membership(Base, UUIDMixin, TimestampMixin):
         ForeignKey("students.id"), nullable=False
     )
     status: Mapped[MembershipStatus] = mapped_column(
-        Enum(MembershipStatus, native_enum=False, name="membership_status"),
+        Enum(
+            MembershipStatus,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="membership_status",
+        ),
         default=MembershipStatus.PENDING,
         server_default="pending",
         nullable=False,
@@ -99,6 +104,7 @@ class MembershipDocument(Base, UUIDMixin, TimestampMixin):
         Enum(
             MembershipDocumentType,
             native_enum=False,
+            values_callable=str_enum_values,
             name="membership_document_type",
         ),
         nullable=False,
@@ -119,10 +125,20 @@ class MembershipHistory(Base, UUIDMixin, TimestampMixin):
         ForeignKey("memberships.id"), nullable=False
     )
     old_status: Mapped[MembershipStatus | None] = mapped_column(
-        Enum(MembershipStatus, native_enum=False, name="membership_status")
+        Enum(
+            MembershipStatus,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="membership_status",
+        )
     )
     new_status: Mapped[MembershipStatus] = mapped_column(
-        Enum(MembershipStatus, native_enum=False, name="membership_status"),
+        Enum(
+            MembershipStatus,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="membership_status",
+        ),
         nullable=False,
     )
     changed_by_id: Mapped[object | None] = mapped_column(ForeignKey("users.id"))
