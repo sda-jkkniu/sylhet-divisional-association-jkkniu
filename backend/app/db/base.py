@@ -17,6 +17,17 @@ class Base(DeclarativeBase):
     """Declarative base for all models."""
 
 
+def str_enum_values(enum_cls):
+    """Return the values of a str enum, for storing in the database.
+
+    SQLAlchemy's ``Enum`` stores member *names* by default (``PENDING``),
+    but our defaults and index predicates use the lowercase *values*
+    (``pending``). Passing this as ``values_callable`` keeps the two
+    in agreement.
+    """
+    return [member.value for member in enum_cls]
+
+
 class TimestampMixin:
     """Adds created_at / updated_at to a table."""
 
