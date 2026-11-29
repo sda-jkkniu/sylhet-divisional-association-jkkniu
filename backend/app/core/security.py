@@ -66,6 +66,11 @@ def new_refresh_token() -> str:
     return secrets.token_urlsafe(REFRESH_TOKEN_BYTES)
 
 
+def hash_token(token: str) -> str:
+    """SHA-256 hash of an opaque token — what is stored in the DB."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def hash_refresh_token(token: str) -> str:
     """SHA-256 hash of a refresh token — what is stored in the DB."""
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return hash_token(token)
