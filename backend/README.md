@@ -336,6 +336,33 @@ real database connection (`pg_ctlcluster 16 main start`).
   backfilled from existing titles), `end_time`,
   `description_bn`. The seed event's slug is
   `mock-sample-orientation-event`.
+
+## Event registration & attendance (Phase 13 Step 2)
+
+- `POST /events/{id}/register` — member self-service: the
+  caller's own linked student record (404 when unlinked, 401
+  when unauthenticated). `DELETE /events/{id}/register` —
+  cancel your own registration (frees the seat); a cancelled
+  registration can be re-registered (the same row flips back
+  to `registered`).
+- `POST /events/{id}/registrations` (`events.edit`) —
+  admin/organiser registers any active student.
+- **409 guards:** event must be `published`/`ongoing`
+  (draft/cancelled/completed rejected), `registration_open`
+  must be true, the event must not have ended, the student
+  must be active, the seat count (`registered` + `attended`
+  only) must stay within `max_participants`, and a student
+  cannot register twice.
+- `GET /events/{id}/registrations` (`events.view`) — the
+  participant list (status filter, privacy-shaped like the
+  student list). `PATCH
+  /events/{id}/registrations/{reg_id}` (`events.edit`) —
+  mark `attended` (only from `registered`, 409 otherwise).
+  `GET /events/{id}/registrations/export` (`events.view`) —
+  CSV download, privileged columns for executive roles,
+  basic columns otherwise.
+- Every registration change is audited
+  (`event_registrations.registered/cancelled/attended`).
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

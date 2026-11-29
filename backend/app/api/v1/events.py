@@ -20,18 +20,25 @@ Status lifecycle:
 further status change).
 """
 
+import csv
+import io
 import re
 from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_permission
-from app.api.v1.students import _audit_value
+from app.api.deps import (
+    can_view_student_sensitive,
+    get_current_user,
+    require_permission,
+)
+from app.api.v1.students import _audit_value, _basic_out, _full_out
 from app.core.audit import record_audit
 from app.db.models.content import (
     Event,
@@ -39,7 +46,7 @@ from app.db.models.content import (
     EventStatus,
     RegistrationStatus,
 )
-from app.db.models.identity import User
+from app.db.models.identity import Student, User
 from app.db.session import get_db
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -422,3 +429,375 @@ def delete_event(
     db.delete(event)
     db.commit()
     return {"deleted": True, "id": str(event.id)}
+
+
+# ---------------------------------------------------------------------------
+# Registrations & attendance (Phase 13 Step 2)
+# ---------------------------------------------------------------------------
+
+
+class AdminRegisterRequest(BaseModel):
+    """Register any active student (admin/organiser)."""
+
+    student_id: UUID
+
+
+class AttendanceRequest(BaseModel):
+    """Mark a registration attended (only that transition exists)."""
+
+    status: RegistrationStatus
+
+
+def _registration_out(registration: EventRegistration, privileged: bool) -> dict:
+    shape = _full_out if privileged else _basic_out
+    return {
+        "id": str(registration.id),
+        "event_id": str(registration.event_id),
+        "student_id": str(registration.student_id),
+        "student": shape(registration.student, None),
+        "status": registration.status.value,
+        "registered_at": registration.created_at.isoformat(),
+    }
+
+
+def _check_registration_allowed(db: Session, event: Event, student: Student) -> None:
+    """409 guards shared by self-service and admin registration."""
+    if event.status not in (EventStatus.PUBLISHED, EventStatus.ONGOING):
+        raise HTTPException(
+            status_code=409,
+            detail=("Registration is only open for published or ongoing " "events."),
+        )
+    if not event.registration_open:
+        raise HTTPException(
+            status_code=409,
+            detail="Registration is closed for this event.",
+        )
+    deadline = event.end_time or event.event_date
+    if deadline < datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=409,
+            detail="The event has already ended.",
+        )
+    if not student.is_active:
+        raise HTTPException(
+            status_code=409,
+            detail="An inactive student cannot register for an event.",
+        )
+    if (
+        event.max_participants is not None
+        and _registration_count(db, event.id) >= event.max_participants
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This event is full.",
+        )
+
+
+def _register_student(
+    request: Request,
+    db: Session,
+    event: Event,
+    student: Student,
+    current_user: User,
+) -> EventRegistration:
+    """Create a registration, or reactivate a cancelled one.
+
+    A cancelled registration does not block re-registration: the
+    same row flips back to ``registered`` (the unique constraint
+    on (event_id, student_id) stays satisfied).
+    """
+    _check_registration_allowed(db, event, student)
+    existing = (
+        db.query(EventRegistration)
+        .filter_by(event_id=event.id, student_id=student.id)
+        .first()
+    )
+    if existing is not None:
+        if existing.status in ACTIVE_REGISTRATION_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail="This student is already registered for the event.",
+            )
+        existing.status = RegistrationStatus.REGISTERED
+        registration = existing
+    else:
+        registration = EventRegistration(
+            event_id=event.id,
+            student_id=student.id,
+            status=RegistrationStatus.REGISTERED,
+        )
+        db.add(registration)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This student is already registered for the event.",
+        )
+    record_audit(
+        db,
+        "event_registrations.registered",
+        user_id=current_user.id,
+        resource_type="event_registration",
+        resource_id=registration.id,
+        details={
+            "event_id": str(event.id),
+            "event_slug": event.slug,
+            "university_student_id": student.university_student_id,
+            "status": RegistrationStatus.REGISTERED.value,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(registration)
+    return registration
+
+
+def _own_student_or_404(current_user: User) -> Student:
+    """The caller's linked student record (self-service only)."""
+    if current_user.student_id is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Your account is not linked to a student record.",
+        )
+    # The relationship is loaded from the same session via the user.
+    return current_user.student
+
+
+@router.post("/{event_ref}/register", status_code=201)
+def register_self(
+    request: Request,
+    event_ref: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Register the caller's own linked student record."""
+    event = _get_event_or_404(db, event_ref)
+    student = _own_student_or_404(current_user)
+    registration = _register_student(request, db, event, student, current_user)
+    privileged = can_view_student_sensitive(current_user, db)
+    return _registration_out(registration, privileged)
+
+
+@router.delete("/{event_ref}/register")
+def cancel_own_registration(
+    request: Request,
+    event_ref: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Cancel the caller's own registration (frees the seat)."""
+    event = _get_event_or_404(db, event_ref)
+    student = _own_student_or_404(current_user)
+    registration = (
+        db.query(EventRegistration)
+        .filter_by(event_id=event.id, student_id=student.id)
+        .first()
+    )
+    if registration is None or (registration.status == RegistrationStatus.CANCELLED):
+        raise HTTPException(status_code=404, detail="No active registration found.")
+    if registration.status == RegistrationStatus.ATTENDED:
+        raise HTTPException(
+            status_code=409,
+            detail="An attended registration cannot be cancelled.",
+        )
+    registration.status = RegistrationStatus.CANCELLED
+    record_audit(
+        db,
+        "event_registrations.cancelled",
+        user_id=current_user.id,
+        resource_type="event_registration",
+        resource_id=registration.id,
+        details={
+            "event_id": str(event.id),
+            "event_slug": event.slug,
+            "university_student_id": student.university_student_id,
+            "changed": [
+                {
+                    "field": "status",
+                    "old_value": RegistrationStatus.REGISTERED.value,
+                    "new_value": RegistrationStatus.CANCELLED.value,
+                }
+            ],
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return {"cancelled": True, "id": str(registration.id)}
+
+
+@router.post("/{event_ref}/registrations", status_code=201)
+def register_student_admin(
+    request: Request,
+    event_ref: str,
+    payload: AdminRegisterRequest,
+    current_user: User = Depends(require_permission("events.edit")),
+    db: Session = Depends(get_db),
+):
+    """Register any active student (admin/organiser)."""
+    event = _get_event_or_404(db, event_ref)
+    student = db.get(Student, payload.student_id)
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student not found.")
+    registration = _register_student(request, db, event, student, current_user)
+    privileged = can_view_student_sensitive(current_user, db)
+    return _registration_out(registration, privileged)
+
+
+@router.get("/{event_ref}/registrations")
+def list_registrations(
+    event_ref: str,
+    status: RegistrationStatus | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(require_permission("events.view")),
+    db: Session = Depends(get_db),
+):
+    """Participants of an event, privacy-shaped for the caller."""
+    event = _get_event_or_404(db, event_ref)
+    query = (
+        db.query(EventRegistration)
+        .join(Student, Student.id == EventRegistration.student_id)
+        .filter(EventRegistration.event_id == event.id)
+    )
+    if status is not None:
+        query = query.filter(EventRegistration.status == status)
+    total = query.count()
+    rows = query.order_by(Student.full_name.asc()).limit(limit).offset(offset).all()
+    privileged = can_view_student_sensitive(current_user, db)
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "items": [_registration_out(row, privileged) for row in rows],
+    }
+
+
+@router.patch("/{event_ref}/registrations/{registration_id}")
+def mark_attendance(
+    request: Request,
+    event_ref: str,
+    registration_id: UUID,
+    payload: AttendanceRequest,
+    current_user: User = Depends(require_permission("events.edit")),
+    db: Session = Depends(get_db),
+):
+    """Mark a registration attended (only from ``registered``)."""
+    event = _get_event_or_404(db, event_ref)
+    if payload.status != RegistrationStatus.ATTENDED:
+        raise HTTPException(
+            status_code=400,
+            detail="Only marking attendance (attended) is supported here.",
+        )
+    registration = (
+        db.query(EventRegistration)
+        .filter_by(id=registration_id, event_id=event.id)
+        .first()
+    )
+    if registration is None:
+        raise HTTPException(status_code=404, detail="Registration not found.")
+    if registration.status != RegistrationStatus.REGISTERED:
+        raise HTTPException(
+            status_code=409,
+            detail=("Only a registered participant can be marked attended."),
+        )
+    registration.status = RegistrationStatus.ATTENDED
+    record_audit(
+        db,
+        "event_registrations.attended",
+        user_id=current_user.id,
+        resource_type="event_registration",
+        resource_id=registration.id,
+        details={
+            "event_id": str(event.id),
+            "event_slug": event.slug,
+            "university_student_id": registration.student.university_student_id,
+            "changed": [
+                {
+                    "field": "status",
+                    "old_value": RegistrationStatus.REGISTERED.value,
+                    "new_value": RegistrationStatus.ATTENDED.value,
+                }
+            ],
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(registration)
+    privileged = can_view_student_sensitive(current_user, db)
+    return _registration_out(registration, privileged)
+
+
+@router.get("/{event_ref}/registrations/export")
+def export_registrations(
+    event_ref: str,
+    current_user: User = Depends(require_permission("events.view")),
+    db: Session = Depends(get_db),
+):
+    """Download the participant list as CSV (privacy-shaped)."""
+    event = _get_event_or_404(db, event_ref)
+    privileged = can_view_student_sensitive(current_user, db)
+    if privileged:
+        columns = [
+            "full_name",
+            "full_name_bn",
+            "university_student_id",
+            "department_code",
+            "session",
+            "status",
+            "phone",
+            "email",
+            "registered_at",
+        ]
+    else:
+        columns = [
+            "full_name",
+            "full_name_bn",
+            "department_code",
+            "session",
+            "status",
+            "registered_at",
+        ]
+    rows = (
+        db.query(EventRegistration)
+        .join(Student, Student.id == EventRegistration.student_id)
+        .filter(EventRegistration.event_id == event.id)
+        .order_by(Student.full_name.asc())
+        .all()
+    )
+
+    def generate():
+        buffer = io.StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=columns)
+        writer.writeheader()
+        yield buffer.getvalue()
+        for row in rows:
+            student = row.student
+            record = {
+                "full_name": student.full_name,
+                "full_name_bn": student.full_name_bn or "",
+                "department_code": student.department.code,
+                "session": student.session,
+                "status": row.status.value,
+                "registered_at": row.created_at.isoformat(),
+            }
+            if privileged:
+                record["university_student_id"] = student.university_student_id
+                record["phone"] = student.phone or ""
+                record["email"] = student.email or ""
+            writer.writerow(record)
+            yield buffer.getvalue()
+            buffer.seek(0)
+            buffer.truncate(0)
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    return StreamingResponse(
+        generate(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=event-{event.slug}-" f"registrations-{stamp}.csv"
+            )
+        },
+    )
