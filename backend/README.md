@@ -56,6 +56,38 @@ real database connection (`pg_ctlcluster 16 main start`).
 .venv/bin/alembic check             # models vs database in sync?
 ```
 
+## Hosted database (Neon, Phase 7 Step 3)
+
+Production database: Neon PostgreSQL (Free Tier, OD-03). The
+connection string lives only in `backend/.env` as `NEON_DATABASE_URL`
+and is never committed. Use it through an env override so the local
+`DATABASE_URL` keeps working:
+
+```bash
+DATABASE_URL="$NEON_DATABASE_URL" .venv/bin/alembic upgrade head
+DATABASE_URL="$NEON_DATABASE_URL" .venv/bin/python -m scripts.seed
+```
+
+Cloud Workspace networking notes (verified 2026-11-29):
+- Direct TCP to port 5432 is intercepted by the egress proxy, so
+  connect through a local `socat` CONNECT tunnel:
+
+```bash
+socat TCP-LISTEN:15433,fork,reuseaddr \
+  PROXY:hatch-egress-proxy:<neon-host>:5432,proxyport=3128
+```
+
+  then use the same connection string with the host replaced by
+  `localhost:15433`.
+- The pooler (PgBouncer) does not support `channel_binding=require`;
+  use `channel_binding=prefer`.
+- Without SNI (connecting via localhost) Neon cannot route the
+  connection — append `&options=endpoint%3D<endpoint-id>` (the first
+  part of the Neon hostname).
+- `alembic/env.py` escapes `%` as `%%` when setting
+  `sqlalchemy.url`, because alembic.ini is read with configparser
+  interpolation.
+
 ## Seed data (Phase 7 Step 2)
 
 ```bash
