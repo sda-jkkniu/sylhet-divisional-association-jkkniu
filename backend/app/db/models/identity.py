@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UUIDMixin
+from app.db.base import Base, TimestampMixin, UUIDMixin, str_enum_values
 
 if TYPE_CHECKING:
     from app.db.models.access import UserRole
@@ -59,7 +59,12 @@ class Student(Base, UUIDMixin, TimestampMixin):
     current_address: Mapped[str | None] = mapped_column(Text)
     permanent_address: Mapped[str | None] = mapped_column(Text)
     status: Mapped[StudentStatus] = mapped_column(
-        Enum(StudentStatus, native_enum=False, name="student_status"),
+        Enum(
+            StudentStatus,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="student_status",
+        ),
         default=StudentStatus.CURRENT,
         server_default="current",
         nullable=False,
