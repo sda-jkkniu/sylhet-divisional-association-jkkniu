@@ -19,7 +19,7 @@ from app.db.base import Base, TimestampMixin, UUIDMixin, str_enum_values
 if TYPE_CHECKING:
     from app.db.models.access import UserRole
     from app.db.models.audit import AuditLog
-    from app.db.models.auth import RefreshToken
+    from app.db.models.auth import PasswordResetToken, RefreshToken
     from app.db.models.committee import CommitteeMember
     from app.db.models.content import EventRegistration
     from app.db.models.membership import Membership
@@ -118,3 +118,6 @@ class User(Base, UUIDMixin, TimestampMixin):
     )
     audit_logs: Mapped[list[AuditLog]] = relationship(back_populates="user")
     refresh_tokens: Mapped[list[RefreshToken]] = relationship(back_populates="user")
+    password_reset_tokens: Mapped[list[PasswordResetToken]] = relationship(
+        back_populates="user"
+    )
