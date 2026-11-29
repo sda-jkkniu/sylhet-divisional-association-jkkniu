@@ -26,6 +26,7 @@ import app.db.models  # noqa: F401  (registers models with Base.metadata)
 from app.core.config import get_settings
 from app.db.base import Base
 from app.db.models.content import (
+    ContentStatus,
     Event,
     EventStatus,
     News,
@@ -117,7 +118,7 @@ def _add_notice(db, title, published):
     notice = Notice(
         title=title,
         body="[TEST] body",
-        is_published=published,
+        status=(ContentStatus.PUBLISHED if published else ContentStatus.DRAFT),
         published_at=datetime.now(timezone.utc) if published else None,
     )
     db.add(notice)
@@ -126,10 +127,14 @@ def _add_notice(db, title, published):
 
 
 def _add_news(db, title, published):
+    import re
+
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     article = News(
         title=title,
+        slug=slug,
         body="[TEST] body",
-        is_published=published,
+        status=(ContentStatus.PUBLISHED if published else ContentStatus.DRAFT),
         published_at=datetime.now(timezone.utc) if published else None,
     )
     db.add(article)

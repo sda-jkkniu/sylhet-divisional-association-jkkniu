@@ -2,7 +2,7 @@
 
 No login required. Only published / consented data is ever returned:
 
-- Notices and news: only ``is_published=True`` rows.
+- Notices and news: only ``status == published`` rows.
 - Events: only ``published`` / ``ongoing`` / ``completed`` — drafts
   and cancelled events are hidden (a 404, so their existence is
   not revealed either).
@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -36,10 +37,12 @@ from app.db.models.committee import (
     CommitteeType,
 )
 from app.db.models.content import (
+    ContentStatus,
     Event,
     EventRegistration,
     EventStatus,
     GalleryAlbum,
+    GalleryAlbumStatus,
     GalleryMedia,
     News,
     Notice,
@@ -80,6 +83,9 @@ def _notice_out(notice: Notice, detail: bool = False) -> dict:
         "id": notice.id,
         "title": notice.title,
         "title_bn": notice.title_bn,
+        "status": notice.status.value,
+        "is_pinned": notice.is_pinned,
+        "category": notice.category,
         "published_at": notice.published_at,
     }
     if detail:
@@ -95,6 +101,8 @@ def _news_out(article: News, detail: bool = False) -> dict:
         "id": article.id,
         "title": article.title,
         "title_bn": article.title_bn,
+        "slug": article.slug,
+        "status": article.status.value,
         "published_at": article.published_at,
         "cover_image_url": article.cover_image_url,
     }
@@ -245,8 +253,12 @@ def get_home(db: Session = Depends(get_db)) -> dict:
     """Everything the homepage needs, in one call."""
     notices = (
         db.query(Notice)
-        .filter(Notice.is_published.is_(True))
-        .order_by(Notice.published_at.desc().nulls_last(), Notice.created_at.desc())
+        .filter(Notice.status == ContentStatus.PUBLISHED)
+        .order_by(
+            Notice.is_pinned.desc(),
+            Notice.published_at.desc().nulls_last(),
+            Notice.created_at.desc(),
+        )
         .limit(5)
         .all()
     )
@@ -277,6 +289,7 @@ def get_home(db: Session = Depends(get_db)) -> dict:
     gallery_preview = (
         db.query(GalleryMedia)
         .join(GalleryAlbum, GalleryAlbum.id == GalleryMedia.album_id)
+        .filter(GalleryAlbum.status == GalleryAlbumStatus.PUBLISHED)
         .order_by(GalleryMedia.is_cover.desc(), GalleryMedia.sort_order.asc())
         .limit(4)
         .all()
@@ -324,11 +337,13 @@ def list_notices(
 ) -> dict:
     """Published notices, newest first."""
     limit = _clamp_limit(limit)
-    query = db.query(Notice).filter(Notice.is_published.is_(True))
+    query = db.query(Notice).filter(Notice.status == ContentStatus.PUBLISHED)
     total = query.count()
     rows = (
         query.order_by(
-            Notice.published_at.desc().nulls_last(), Notice.created_at.desc()
+            Notice.is_pinned.desc(),
+            Notice.published_at.desc().nulls_last(),
+            Notice.created_at.desc(),
         )
         .limit(limit)
         .offset(offset)
@@ -342,7 +357,7 @@ def get_notice(notice_id: UUID, db: Session = Depends(get_db)) -> dict:
     """One published notice. Unpublished ids answer 404."""
     notice = (
         db.query(Notice)
-        .filter(Notice.id == notice_id, Notice.is_published.is_(True))
+        .filter(Notice.id == notice_id, Notice.status == ContentStatus.PUBLISHED)
         .first()
     )
     if notice is None:
@@ -358,7 +373,7 @@ def list_news(
 ) -> dict:
     """Published news articles, newest first."""
     limit = _clamp_limit(limit)
-    query = db.query(News).filter(News.is_published.is_(True))
+    query = db.query(News).filter(News.status == ContentStatus.PUBLISHED)
     total = query.count()
     rows = (
         query.order_by(News.published_at.desc().nulls_last(), News.created_at.desc())
@@ -374,12 +389,30 @@ def get_news(article_id: UUID, db: Session = Depends(get_db)) -> dict:
     """One published news article. Unpublished ids answer 404."""
     article = (
         db.query(News)
-        .filter(News.id == article_id, News.is_published.is_(True))
+        .filter(News.id == article_id, News.status == ContentStatus.PUBLISHED)
         .first()
     )
     if article is None:
         raise HTTPException(status_code=404, detail="News article not found.")
     return _news_out(article, detail=True)
+
+
+@router.get("/files/{kind}/{owner_id}/{filename}")
+def get_public_file(kind: str, owner_id: UUID, filename: str):
+    """Serve a public uploaded file (notices PDF, gallery media,
+    news cover). Files live under ``uploads/<kind>/<owner-hex>/``
+    and are resolved with a traversal check."""
+    import mimetypes
+
+    from app.core.uploads import resolve_upload
+
+    if kind not in ("notices", "gallery", "news"):
+        raise HTTPException(status_code=404, detail="File not found.")
+    path = resolve_upload(kind, owner_id, filename)
+    if path is None:
+        raise HTTPException(status_code=404, detail="File not found.")
+    media_type, _ = mimetypes.guess_type(path.name)
+    return FileResponse(path, media_type=media_type or "application/octet-stream")
 
 
 @router.get("/events")
@@ -484,9 +517,11 @@ def list_albums(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Gallery albums with a cover photo and media count."""
+    """Published gallery albums with a cover photo and media count."""
     limit = _clamp_limit(limit)
-    query = db.query(GalleryAlbum)
+    query = db.query(GalleryAlbum).filter(
+        GalleryAlbum.status == GalleryAlbumStatus.PUBLISHED
+    )
     total = query.count()
     rows = (
         query.order_by(GalleryAlbum.created_at.desc()).limit(limit).offset(offset).all()
@@ -506,6 +541,7 @@ def list_albums(
                 "title": album.title,
                 "title_bn": album.title_bn,
                 "description": album.description,
+                "status": album.status.value,
                 "cover_file_url": cover.file_url if cover else None,
                 "media_count": len(media),
             }
@@ -515,8 +551,15 @@ def list_albums(
 
 @router.get("/gallery/albums/{album_id}")
 def get_album(album_id: UUID, db: Session = Depends(get_db)) -> dict:
-    """One album with all its media, covers first."""
-    album = db.query(GalleryAlbum).filter(GalleryAlbum.id == album_id).first()
+    """One published album with all its media, covers first."""
+    album = (
+        db.query(GalleryAlbum)
+        .filter(
+            GalleryAlbum.id == album_id,
+            GalleryAlbum.status == GalleryAlbumStatus.PUBLISHED,
+        )
+        .first()
+    )
     if album is None:
         raise HTTPException(status_code=404, detail="Album not found.")
     media = (
@@ -530,12 +573,15 @@ def get_album(album_id: UUID, db: Session = Depends(get_db)) -> dict:
         "title": album.title,
         "title_bn": album.title_bn,
         "description": album.description,
+        "status": album.status.value,
         "media": [
             {
                 "id": item.id,
                 "media_type": item.media_type.value,
                 "file_url": item.file_url,
                 "caption": item.caption,
+                "caption_en": item.caption,
+                "caption_bn": item.caption_bn,
                 "is_cover": item.is_cover,
                 "sort_order": item.sort_order,
             }

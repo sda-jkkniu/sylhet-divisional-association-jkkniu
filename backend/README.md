@@ -376,6 +376,84 @@ real database connection (`pg_ctlcluster 16 main start`).
   Super Admin, President, General Secretary, Website
   Operations Coordinator and Event Manager may write;
   Member and Technical Team get 403, unauthenticated 401.
+
+## Notice & News API (Phase 14 Step 1)
+
+- `POST /notices` / `POST /news` (`notices.create` /
+  `news.create`) — create as `draft`. News `slug` is
+  auto-generated from the title (unique, 409 on a clash) or
+  supplied explicitly; a title change never renames it.
+- `GET /notices` / `GET /news` (`notices.view` /
+  `news.view`) — list (status, category, name search;
+  pinned notices first) and detail (news by id or slug).
+- `PATCH` (`notices.edit` / `news.edit`) — partial update
+  with field-level audit. Status follows `draft -> published
+  -> archived` (draft may archive directly; `archived` is
+  terminal — 409 otherwise). `published_at` is set on the
+  first publish.
+- `DELETE` — only draft or archived items (published -> 409,
+  archive first), audited.
+- `POST /notices/{id}/attachment` — PDF upload (max 10 MB,
+  PDF only, 400/413 otherwise); the file is served publicly
+  at `/api/v1/public/files/notices/{id}/{filename}`.
+- New columns (migration `52dde9692b08`): `status`
+  (draft/published/archived, backfilled from the old
+  `is_published`), `is_pinned` + `category` on notices,
+  `slug` (unique, backfilled from titles) on news; the old
+  `is_published` columns are dropped. The public API now
+  filters on `status == published`.
+
+## Gallery API (Phase 14 Step 2)
+
+- `POST /gallery/albums` / `GET /gallery/albums` /
+  `GET /gallery/albums/{id}` / `PATCH` / `DELETE`
+  (`gallery.manage` for writes, `gallery.view` for reads).
+  Albums are `draft` or `published` (either direction).
+  Delete is allowed for a draft album (with its media and
+  files) or an empty published album; a published album
+  with media is 409 (move it to draft first).
+- `POST /gallery/albums/{id}/media` — one photo
+  (JPG/PNG/WebP, max 5 MB) or video (MP4, max 50 MB) per
+  call, validated by the shared helper in
+  `app/core/uploads.py` (400 for other formats, 413 when
+  oversize). Bilingual captions (`caption_en` /
+  `caption_bn`), `sort_order` (defaults to the next free
+  slot), and `is_cover` (at most one cover per album —
+  setting a new cover clears the old one).
+- `PATCH /gallery/albums/{id}/media/{media_id}` and
+  `DELETE .../media/{media_id}` — caption/order/cover
+  edits (field-level audit) and removal (file deleted too).
+- `POST /news/{id}/cover` — news cover photo through the
+  same image helper (photo only, max 5 MB).
+- Files live under `uploads/<kind>/<owner-hex>/` with uuid
+  names and are served publicly at
+  `/api/v1/public/files/<kind>/<owner-id>/<filename>`
+  (traversal-checked).
+- New columns (migration `63a159d09c7e`): `status`
+  (draft/published, existing albums backfilled as
+  published) on gallery albums, `caption_bn` on media.
+
+## Content RBAC, public sync & audit (Phase 14 Step 3)
+
+- RBAC matrix verified over every write endpoint:
+  notices/news (create, edit, delete, PDF attachment,
+  cover upload) — Super Admin, President, General
+  Secretary, Website Operations Coordinator, Content
+  Editor only; gallery (albums + media) — Super Admin,
+  Website Operations Coordinator, Content Editor only
+  (President and General Secretary get 403 on gallery
+  writes). Member gets 403 everywhere, unauthenticated
+  401; Technical Team may read notices/news.
+- Public sync: `/public/notices`, `/public/news`,
+  `/public/gallery/albums` and `/public/home` show
+  `published` content only (draft and archived hidden,
+  detail 404). Pinned notices sort first on the public
+  list and the homepage. The home gallery preview and
+  the public album list/detail take media only from
+  published albums.
+- Audit trail verified: notice/news/gallery creation,
+  status changes (draft -> published old -> new), title
+  and caption edits, cover flips and media uploads.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

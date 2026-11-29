@@ -11,9 +11,12 @@ from app.api.v1 import (
     auth,
     committees,
     events,
+    gallery,
     health,
     member,
     memberships,
+    news,
+    notices,
     public,
     student_import,
     students,
@@ -32,3 +35,6 @@ router.include_router(member.router)
 router.include_router(memberships.router)
 router.include_router(committees.router)
 router.include_router(events.router)
+router.include_router(notices.router)
+router.include_router(news.router)
+router.include_router(gallery.router)
