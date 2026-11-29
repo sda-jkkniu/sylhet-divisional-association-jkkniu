@@ -11,13 +11,15 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 import app.db.models  # noqa: F401  (registers models with Base.metadata)
 from app.core.config import get_settings
-from app.core.security import hash_password, verify_password
+from app.core.security import hash_password, hash_token, verify_password
 from app.db.base import Base
+from app.db.models.access import Permission, Role, RolePermission, UserRole
 from app.db.models.audit import AuditLog
-from app.db.models.auth import RefreshToken
+from app.db.models.auth import PasswordResetToken, RefreshToken
 from app.db.models.identity import User
 from app.db.session import get_db
 from app.main import app
@@ -34,7 +36,7 @@ def engine():
     with admin.connect() as conn:
         conn.execute(text(f'DROP DATABASE IF EXISTS "{TEST_DB}"'))
         conn.execute(text(f'CREATE DATABASE "{TEST_DB}"'))
-    test_engine = create_engine(f"{base_url}/{TEST_DB}")
+    test_engine = create_engine(f"{base_url}/{TEST_DB}", poolclass=NullPool)
     Base.metadata.create_all(test_engine)
     yield test_engine
     test_engine.dispose()
@@ -47,7 +49,10 @@ def engine():
 def db(engine):
     """A fresh session per test; tables emptied before each test."""
     session = Session(engine)
+    # user_roles first — it references users.
+    session.execute(text("DELETE FROM user_roles"))
     session.execute(text("DELETE FROM refresh_tokens"))
+    session.execute(text("DELETE FROM password_reset_tokens"))
     session.execute(text("DELETE FROM audit_logs"))
     session.execute(text("DELETE FROM users"))
     session.commit()
@@ -242,3 +247,161 @@ def test_change_password_rejects_short_password(client, db):
         json={"current_password": PASSWORD, "new_password": "short"},
     )
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Phase 8 Step 2 — RBAC + password reset
+# ---------------------------------------------------------------------------
+
+
+def make_user_with_role(db, role_name, email):
+    """Seed roles/permissions, create a user, assign one role."""
+    from scripts.seed import run_seed
+
+    run_seed(db)
+    user = make_user(db, email=email)
+    role = db.query(Role).filter_by(name=role_name).one()
+    db.add(UserRole(user_id=user.id, role_id=role.id))
+    db.commit()
+    return user
+
+
+def test_rbac_member_can_view_students_but_not_memberships(client, db):
+    make_user_with_role(db, "member", "member@example.invalid")
+    assert login(client, email="member@example.invalid").status_code == 200
+    # Member has students.view — the placeholder answers 501, meaning
+    # the permission gate passed.
+    assert client.get("/api/v1/students").status_code == 501
+    denied = client.get("/api/v1/memberships")
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["error"]["code"] == "forbidden"
+    assert client.get("/api/v1/committees").status_code == 403
+    assert db.query(AuditLog).filter_by(action="auth.permission_denied").count() == 2
+
+
+def test_rbac_president_matrix(client, db):
+    make_user_with_role(db, "president", "president@example.invalid")
+    assert login(client, email="president@example.invalid").status_code == 200
+    assert client.get("/api/v1/students").status_code == 501
+    assert client.get("/api/v1/memberships").status_code == 501
+    assert client.get("/api/v1/committees").status_code == 501
+
+
+def test_rbac_user_without_roles_denied(client, db):
+    make_user(db)
+    assert login(client).status_code == 200
+    assert client.get("/api/v1/students").status_code == 403
+
+
+def test_rbac_unauthenticated_is_401(client):
+    assert client.get("/api/v1/students").status_code == 401
+
+
+def test_final_matrix_contact_messages_phase2(db):
+    """Phase 2: contact_messages.view belongs to SA, GS, WOC only."""
+    from scripts.seed import run_seed
+
+    run_seed(db)
+
+    def has(role_name, permission_name):
+        return (
+            db.query(RolePermission)
+            .join(Role, Role.id == RolePermission.role_id)
+            .join(Permission, Permission.id == RolePermission.permission_id)
+            .filter(
+                Role.name == role_name,
+                Permission.name == permission_name,
+            )
+            .first()
+            is not None
+        )
+
+    assert has("super_admin", "contact_messages.view")
+    assert has("general_secretary", "contact_messages.view")
+    assert has("website_operations_coordinator", "contact_messages.view")
+    assert not has("president", "contact_messages.view")
+    # 22 + 15 + 17 + 12 + 5 + 8 + 4 + 5 + 1 assignments.
+    assert db.query(RolePermission).count() == 89
+
+
+def test_forgot_password_and_reset_flow(client, db):
+    make_user(db)
+    logged_in = login(client)
+    assert logged_in.status_code == 200
+    old_refresh = logged_in.cookies.get("refresh_token")
+    forgot = client.post(
+        "/api/v1/auth/forgot-password", json={"email": "test@example.invalid"}
+    )
+    assert forgot.status_code == 200, forgot.text
+    token = forgot.json().get("reset_token")
+    assert token, "dev environment must return the reset token"
+    # The token is stored hashed, never in plain text.
+    row = db.query(PasswordResetToken).one()
+    assert row.token_hash == hash_token(token)
+    assert row.token_hash != token
+    assert row.used_at is None
+    reset = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": token, "new_password": "ResetPass1"},
+    )
+    assert reset.status_code == 200, reset.text
+    assert db.query(AuditLog).filter_by(action="auth.password_reset").count() == 1
+    # Old password dead, new password works.
+    assert login(client, password=PASSWORD).status_code == 401
+    assert login(client, password="ResetPass1").status_code == 200
+    # The pre-reset refresh token was revoked by the reset.
+    dead = client.post(
+        "/api/v1/auth/refresh",
+        headers={"Cookie": f"refresh_token={old_refresh}"},
+    )
+    assert dead.status_code == 401
+
+
+def test_reset_token_single_use(client, db):
+    make_user(db)
+    token = client.post(
+        "/api/v1/auth/forgot-password", json={"email": "test@example.invalid"}
+    ).json()["reset_token"]
+    first = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": token, "new_password": "ResetPass1"},
+    )
+    assert first.status_code == 200, first.text
+    again = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": token, "new_password": "ResetPass2"},
+    )
+    assert again.status_code == 400
+    assert "Invalid or expired" in again.text
+
+
+def test_reset_token_expired(client, db):
+    make_user(db)
+    token = client.post(
+        "/api/v1/auth/forgot-password", json={"email": "test@example.invalid"}
+    ).json()["reset_token"]
+    row = db.query(PasswordResetToken).one()
+    row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.commit()
+    response = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": token, "new_password": "ResetPass1"},
+    )
+    assert response.status_code == 400
+
+
+def test_reset_unknown_token_400(client, db):
+    make_user(db)
+    response = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": "a" * 64, "new_password": "ResetPass1"},
+    )
+    assert response.status_code == 400
+
+
+def test_forgot_password_unknown_email_still_200(client, db):
+    response = client.post(
+        "/api/v1/auth/forgot-password", json={"email": "nobody@example.invalid"}
+    )
+    assert response.status_code == 200
+    assert "reset_token" not in response.json()
