@@ -41,9 +41,7 @@ VIDEO_EXTENSIONS = {".mp4"}
 
 CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/{cloud}/{kind}/upload"
 CLOUDINARY_DESTROY_URL = "https://api.cloudinary.com/v1_1/{cloud}/{kind}/destroy"
-CLOUDINARY_DOWNLOAD_URL = (
-    "https://api.cloudinary.com/v1_1/{cloud}/{kind}/download"
-)
+CLOUDINARY_DOWNLOAD_URL = "https://api.cloudinary.com/v1_1/{cloud}/{kind}/download"
 CLOUDINARY_DELIVERY_URL = "https://res.cloudinary.com/{cloud}/{kind}/upload/{public_id}"
 
 

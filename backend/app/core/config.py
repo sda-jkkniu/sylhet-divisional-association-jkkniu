@@ -81,17 +81,12 @@ class Settings(BaseSettings):
     def _validate_production(self):
         if self.environment != "production":
             return self
-        if (
-            self.jwt_secret_key == DUMMY_JWT_SECRET
-            or len(self.jwt_secret_key) < 32
-        ):
+        if self.jwt_secret_key == DUMMY_JWT_SECRET or len(self.jwt_secret_key) < 32:
             raise ValueError(
                 "In production JWT_SECRET_KEY must be a long random key "
                 "(>= 32 characters), never the dummy placeholder."
             )
-        if not any(
-            origin.startswith("https://") for origin in self.allowed_origins
-        ):
+        if not any(origin.startswith("https://") for origin in self.allowed_origins):
             raise ValueError(
                 "In production ALLOWED_ORIGINS must include at least one "
                 "https:// origin (the Vercel production domain)."

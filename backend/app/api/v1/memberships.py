@@ -1093,9 +1093,7 @@ def download_document(
     if settings.cloudinary_configured:
         # Private Cloudinary asset: redirect to a signed URL that
         # expires after 1 hour (never serves the raw reference).
-        url = signed_private_url(
-            document.file_url, Path(document.file_name).suffix
-        )
+        url = signed_private_url(document.file_url, Path(document.file_name).suffix)
         if url is None:
             raise HTTPException(status_code=404, detail="Document not found.")
         return RedirectResponse(url, status_code=302)

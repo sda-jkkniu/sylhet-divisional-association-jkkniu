@@ -84,12 +84,14 @@ def test_configured_flags_need_all_values():
 
 def test_cloudinary_signature_known_vector():
     # SHA-1 of sorted "k=v" pairs joined with "&", secret appended.
-    assert _cloudinary_signature(
-        {"public_id": "x", "timestamp": "123"}, "abcd"
-    ) == hashlib.sha1(b"public_id=x&timestamp=123abcd").hexdigest()
-    assert _cloudinary_signature(
-        {"public_id": "x", "timestamp": "123"}, "abcd"
-    ) == "3d544fd7536214e693fcce42005baeab21bcd620"
+    assert (
+        _cloudinary_signature({"public_id": "x", "timestamp": "123"}, "abcd")
+        == hashlib.sha1(b"public_id=x&timestamp=123abcd").hexdigest()
+    )
+    assert (
+        _cloudinary_signature({"public_id": "x", "timestamp": "123"}, "abcd")
+        == "3d544fd7536214e693fcce42005baeab21bcd620"
+    )
 
 
 def test_local_save_url_delete_round_trip(monkeypatch, tmp_path):
@@ -147,7 +149,9 @@ def test_cloud_save_returns_secure_url(monkeypatch):
     def fake_post(url, **kwargs):
         calls.append((url, kwargs))
         return _FakeResponse(
-            {"secure_url": "https://res.cloudinary.com/demo-cloud/image/upload/sda_news_x.jpg"}
+            {
+                "secure_url": "https://res.cloudinary.com/demo-cloud/image/upload/sda_news_x.jpg"
+            }
         )
 
     monkeypatch.setattr(
@@ -156,9 +160,7 @@ def test_cloud_save_returns_secure_url(monkeypatch):
         type("H", (), {"post": staticmethod(fake_post), "HTTPError": httpx.HTTPError}),
     )
     ref = save_upload("news", uuid.uuid4(), b"fake-image", ".jpg")
-    assert ref == (
-        "https://res.cloudinary.com/demo-cloud/image/upload/sda_news_x.jpg"
-    )
+    assert ref == ("https://res.cloudinary.com/demo-cloud/image/upload/sda_news_x.jpg")
     assert stored_url("news", uuid.uuid4(), ref) == ref
     assert "api.cloudinary.com" in calls[0][0]
     assert calls[0][1]["data"]["type"] == "upload"
@@ -198,9 +200,7 @@ def test_cloud_signed_private_url_has_expiring_signature(monkeypatch):
     assert "expires_at=" in url and "signature=" in url and "type=private" in url
     # The signature recomputes from the URL's own parameters.
     query = dict(part.split("=", 1) for part in url.split("?", 1)[1].split("&"))
-    signed = {
-        k: v for k, v in query.items() if k not in ("api_key", "signature")
-    }
+    signed = {k: v for k, v in query.items() if k not in ("api_key", "signature")}
     assert query["signature"] == _cloudinary_signature(signed, "secret456")
 
 
