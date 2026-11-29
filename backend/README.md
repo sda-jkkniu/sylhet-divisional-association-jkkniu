@@ -105,6 +105,27 @@ real database connection (`pg_ctlcluster 16 main start`).
   forgot-password response (no email route exists yet); in
   production it must be sent by email (Phase 17).
 
+## Public API (Phase 9 Step 1)
+
+- Read-only, no login: `GET /api/v1/public/home` (notices, upcoming
+  events, current committee, gallery preview, stats),
+  `/public/notices`, `/public/news`, `/public/events`,
+  `/public/committees`, `/public/students`, `/public/gallery/albums`,
+  `/public/reference/districts`, `/public/reference/departments`.
+  Each list/detail also exists (`/public/notices/{id}` etc.).
+- Only published / consented data: notices and news need
+  `is_published=true`; events must be published, ongoing or
+  completed (draft/cancelled answer 404); students need
+  `public_directory_consent=true`.
+- Restricted student data (phone, email, university student ID,
+  district, upazila, addresses) never appears in a public
+  response, and there is no district filter. A photo URL appears
+  only when `profile_photo_consent=true`.
+- Lists are paginated: `?limit=` (default 20, clamped to 50) and
+  `?offset=` (default 0); body is
+  `{"total", "limit", "offset", "items"}`. Students also filter by
+  `?department=` (code, e.g. STAT), `?session=` and `?status=`.
+
 ## Hosted database (Neon, Phase 7 Step 3)
 
 Production database: Neon PostgreSQL (Free Tier, OD-03). The

@@ -1,6 +1,17 @@
-import { PagePlaceholder } from "@/components/layout/PagePlaceholder";
+"use client";
 
-// Phase 5 D6 — route skeleton; real content arrives in Phase 9 and later.
+import { useLanguage } from "@/lib/i18n/language-context";
+import { StudentDirectory } from "../students/page";
+
+// Phase 9 Step 2 — alumni from /api/v1/public/students?status=alumni.
 export default function Page() {
-  return <PagePlaceholder pageKey="alumni" />;
+  const { t } = useLanguage();
+  return (
+    <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10 md:px-6">
+      <h1 className="mb-6 text-3xl font-bold text-navy">
+        {t.pages.alumni.title}
+      </h1>
+      <StudentDirectory status="alumni" />
+    </main>
+  );
 }

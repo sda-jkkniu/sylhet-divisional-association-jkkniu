@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { useAuth } from "@/lib/auth/auth-context";
 import { Logo } from "./Logo";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
@@ -23,7 +25,15 @@ const navItems = [
 
 export function Header() {
   const { t } = useLanguage();
+  const { user, loading, logout } = useAuth();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+
+  async function handleLogout() {
+    await logout();
+    setOpen(false);
+    router.push("/");
+  }
 
   return (
     <header className="sticky top-0 z-50 border-b border-line bg-white">
@@ -44,11 +54,30 @@ export function Header() {
 
         <div className="flex items-center gap-2">
           <LanguageSwitcher />
-          <Link href="/login" className="hidden sm:block">
-            <Button variant="outline" size="sm">
-              {t.login}
-            </Button>
-          </Link>
+          {!loading && user !== null ? (
+            <>
+              <Link
+                href="/account/change-password"
+                className="hidden max-w-36 truncate text-sm font-medium text-navy hover:underline sm:block"
+              >
+                {user.full_name}
+              </Link>
+              <Button
+                variant="outline"
+                size="sm"
+                className="hidden sm:block"
+                onClick={handleLogout}
+              >
+                {t.auth.logout}
+              </Button>
+            </>
+          ) : !loading ? (
+            <Link href="/login" className="hidden sm:block">
+              <Button variant="outline" size="sm">
+                {t.login}
+              </Button>
+            </Link>
+          ) : null}
           <Link href="/membership/apply" className="hidden sm:block">
             <Button size="sm">{t.apply}</Button>
           </Link>
@@ -86,13 +115,22 @@ export function Header() {
               </li>
             ))}
             <li>
-              <Link
-                href="/login"
-                onClick={() => setOpen(false)}
-                className="block rounded-md px-2 py-2.5 text-base font-medium text-ink hover:bg-navy-light hover:text-navy"
-              >
-                {t.login}
-              </Link>
+              {!loading && user !== null ? (
+                <button
+                  onClick={handleLogout}
+                  className="block w-full rounded-md px-2 py-2.5 text-left text-base font-medium text-ink hover:bg-navy-light hover:text-navy"
+                >
+                  {user.full_name} · {t.auth.logout}
+                </button>
+              ) : (
+                <Link
+                  href="/login"
+                  onClick={() => setOpen(false)}
+                  className="block rounded-md px-2 py-2.5 text-base font-medium text-ink hover:bg-navy-light hover:text-navy"
+                >
+                  {t.login}
+                </Link>
+              )}
             </li>
           </ul>
         </nav>

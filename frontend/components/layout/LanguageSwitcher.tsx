@@ -27,7 +27,7 @@ export function LanguageSwitcher() {
           aria-pressed={language === option.code}
           onClick={() => setLanguage(option.code)}
           className={cn(
-            "h-8 px-2.5 text-xs font-semibold",
+            "h-8 px-2 text-xs font-semibold",
             language === option.code
               ? "bg-navy text-white hover:bg-navy hover:text-white"
               : "text-muted hover:text-navy",

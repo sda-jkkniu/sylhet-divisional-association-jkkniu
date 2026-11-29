@@ -98,33 +98,48 @@ def _user_out(user: User) -> dict:
     }
 
 
+def _cookie_flags() -> dict:
+    """Cookie flags for the auth cookies.
+
+    In production the frontend and the API live on different domains
+    (Vercel preview / tunnel frontend calling the API elsewhere), so
+    the cookies must be cross-site: ``SameSite=None`` — which browsers
+    only accept together with ``Secure``. In development (same-site
+    localhost) ``Lax`` is enough and plain HTTP works.
+    """
+    production = settings.environment == "production"
+    return {
+        "secure": production,
+        "samesite": "none" if production else "lax",
+    }
+
+
 def _set_auth_cookies(response: Response, access: str, refresh: str) -> None:
     """Set the access + refresh httpOnly cookies."""
-    secure = settings.environment == "production"
+    flags = _cookie_flags()
     response.set_cookie(
         ACCESS_COOKIE,
         access,
         httponly=True,
-        secure=secure,
-        samesite="lax",
         max_age=settings.access_token_expire_minutes * 60,
         path="/",
+        **flags,
     )
     response.set_cookie(
         REFRESH_COOKIE,
         refresh,
         httponly=True,
-        secure=secure,
-        samesite="lax",
         max_age=settings.refresh_token_expire_days * 24 * 3600,
         path=REFRESH_PATH,
+        **flags,
     )
 
 
 def _clear_auth_cookies(response: Response) -> None:
-    """Clear both auth cookies (same paths as when they were set)."""
-    response.delete_cookie(ACCESS_COOKIE, path="/")
-    response.delete_cookie(REFRESH_COOKIE, path=REFRESH_PATH)
+    """Clear both auth cookies (same paths and flags as when set)."""
+    flags = _cookie_flags()
+    response.delete_cookie(ACCESS_COOKIE, path="/", **flags)
+    response.delete_cookie(REFRESH_COOKIE, path=REFRESH_PATH, **flags)
 
 
 def _issue_tokens(db: Session, user: User) -> tuple[str, str]:
