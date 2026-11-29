@@ -43,13 +43,13 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     href: "/admin/committees",
     labelKey: "committees",
     permission: "committees.view",
-    enabled: false,
+    enabled: true,
   },
   {
     href: "/admin/events",
     labelKey: "events",
     permission: "events.view",
-    enabled: false,
+    enabled: true,
   },
   {
     href: "/admin/notices",

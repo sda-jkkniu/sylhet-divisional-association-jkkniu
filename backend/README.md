@@ -517,6 +517,35 @@ real database connection (`pg_ctlcluster 16 main start`).
 - Frontend build lesson (Next.js 16): `usePathname` in
   the shell layout breaks prerendering of dynamic routes
   — the shell streams behind a `<Suspense>` boundary.
+
+## Admin Dashboard (Phase 15 Step 3)
+
+- No backend change in this step — the Phase 12/13
+  committee and event APIs are reused as-is.
+- Frontend `/admin/committees`: type / current filters,
+  search, create/edit in a modal (term dates, type,
+  current flag with the same-type auto-archive warning),
+  delete (guarded by the API). Detail page
+  `/admin/committees/[id]`: position CRUD (delete
+  blocked while members are assigned), member assign
+  (student search + position pick), change position,
+  remove; the 409 guards are translated into plain
+  Bangla/English (term overlap, duplicate member, full
+  position, inactive student).
+- Frontend `/admin/events`: status filter chips +
+  search, create/edit in a modal (bilingual title and
+  description, date-times picked in Dhaka time and sent
+  with the +06:00 offset, venue, seat limit, registration
+  open), lifecycle buttons (draft → published → ongoing
+  → completed, cancel anytime), delete for drafts only.
+  Detail page `/admin/events/[id]`: event info, lifecycle
+  actions, participant list (privacy-shaped, status
+  filter), attendance marking, admin registration of a
+  student, CSV export.
+- Frontend build lesson (dictionary): `eventDate` and
+  `cancelled` keys already existed from Step 2 — the new
+  form label was renamed `eventDateTime` and the
+  duplicate status key removed.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
