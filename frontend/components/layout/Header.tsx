@@ -27,15 +27,15 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-line bg-white">
-      <div className="mx-auto flex h-[60px] w-full max-w-7xl items-center justify-between gap-3 px-4 md:h-[72px] md:px-6">
+      <div className="mx-auto flex h-[60px] w-full max-w-7xl items-center justify-between gap-2 px-3 md:h-[72px] md:gap-3 md:px-6">
         <Logo />
 
-        <nav className="hidden items-center gap-1 lg:flex" aria-label="Main">
+        <nav className="hidden items-center gap-1 xl:flex" aria-label="Main">
           {navItems.map((item) => (
             <Link
               key={item.key}
               href={item.href}
-              className="rounded-md px-2.5 py-2 text-sm font-medium text-ink transition-colors hover:bg-navy-light hover:text-navy"
+              className="whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium text-ink transition-colors hover:bg-navy-light hover:text-navy"
             >
               {t.nav[item.key]}
             </Link>
@@ -55,7 +55,7 @@ export function Header() {
           <Button
             variant="ghost"
             size="sm"
-            className="h-11 w-11 px-0 lg:hidden"
+            className="h-11 w-11 px-0 xl:hidden"
             aria-expanded={open}
             aria-label={open ? t.closeMenu : t.menu}
             onClick={() => setOpen((prev) => !prev)}
@@ -67,7 +67,7 @@ export function Header() {
 
       {open && (
         <nav
-          className="border-t border-line bg-white px-4 py-3 lg:hidden"
+          className="border-t border-line bg-white px-4 py-3 xl:hidden"
           aria-label="Mobile"
         >
           <Link href="/membership/apply" onClick={() => setOpen(false)}>
