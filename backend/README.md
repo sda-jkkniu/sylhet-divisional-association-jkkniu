@@ -596,6 +596,35 @@ real database connection (`pg_ctlcluster 16 main start`).
   position still counts as unused — delete it, don't
   leave dead declarations.
 
+## Public pages & member event registration (Phase 16 Step 2)
+
+- `/events/[id]` now has a self-service Register / Cancel
+  card for logged-in members (POST/DELETE
+  `/events/{id}/register`, state from
+  GET `/members/me/registrations`): seats shown as
+  registered / total, seats-full / closed / ended /
+  not-linked cases get friendly Bangla/English messages,
+  logged-out visitors get a login link.
+- `/my-events` page (the Member menu already linked to
+  it, but the file was missing — 404) now lists the
+  member's own registrations with cancel.
+- The last four Phase 5 placeholders are real pages:
+  `/about` (identity + live stats from /public/home),
+  `/membership` (SRS eligibility, process, 1-year term,
+  links to Apply/Status); `/vision-mission` and
+  `/history` honestly say the final text is being
+  prepared (OD-10 open) instead of inventing prose.
+  Stale "coming soon" descriptions of already-real
+  pages were fixed in the dictionary.
+- Backend error envelope: errors arrive as
+  ``{"error": {"code", "message"}}`` — the frontend
+  maps ``ApiError.message`` (the backend detail string)
+  to dictionary keys for friendly messages.
+- Live-check lesson: role names in the DB are slugs
+  (``member``, not ``Member``), and UUID PKs have no
+  server default — hand-written test inserts must pass
+  ``gen_random_uuid()`` for ``id`` on users/user_roles.
+
 ## Hosted database (Neon, Phase 7 Step 3)
 
 Production database: Neon PostgreSQL (Free Tier, OD-03). The

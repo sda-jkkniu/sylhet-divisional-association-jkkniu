@@ -38,6 +38,7 @@ export interface EventItem {
   description?: string | null;
   registration_open?: boolean;
   max_participants?: number | null;
+  registrations_count?: number;
 }
 
 export interface CommitteeMember {
