@@ -37,6 +37,10 @@ class MembershipStatus(str, enum.Enum):
     UNDER_REVIEW = "under_review"
     ACTIVE = "active"
     REJECTED = "rejected"
+    # Phase 11 Step 3: a term that ran out, and a membership paused
+    # for disciplinary or administrative reasons.
+    EXPIRED = "expired"
+    SUSPENDED = "suspended"
 
 
 class MembershipDocumentType(str, enum.Enum):

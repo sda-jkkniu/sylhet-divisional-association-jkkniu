@@ -223,7 +223,30 @@ real database connection (`pg_ctlcluster 16 main start`).
   mandatory. A rejected student may apply again.
 - `GET /memberships/{id}/documents/{document_id}`
   (`memberships.review` only) — downloads one private document.
-  Every status change writes `MembershipHistory` + audit.
+  Every status change writes `MembershipHistory` + audit, with
+  the `old_value` -> `new_value` field pattern in the audit
+  details for the changed fields.
+
+## Membership status (Phase 11 Step 3)
+
+- `MembershipStatus` gained `expired` and `suspended`
+  (migration `fbd8f79b47e0`; no DDL — the column is VARCHAR, so
+  the values are valid once the Python enum knows them).
+- `POST /memberships/{id}/renew` (`memberships.review`) —
+  active or expired -> active for one more year: an active term
+  extends from the current `valid_until`, an expired term starts
+  fresh from now. Optional `{"note": "..."}`.
+- `POST /memberships/{id}/suspend` / `POST
+  /memberships/{id}/reactivate` (`memberships.review`) — active
+  <-> suspended; `{"reason": "..."}` is mandatory for both.
+- `POST /memberships/expire-overdue` (`memberships.review`) —
+  flips every active membership past its `valid_until` to
+  expired (one history + audit row each); returns
+  `{"expired_count", "expired_ids"}`. Call it from an admin
+  action or a cron (Phase 17).
+- `GET /memberships/{id}/history` (`memberships.view`) — the
+  full status timeline (`MembershipHistory`: old -> new, note,
+  who, when) plus the membership's audit rows.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

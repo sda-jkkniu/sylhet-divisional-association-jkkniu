@@ -26,10 +26,22 @@ Endpoints (all under ``/api/v1/memberships``):
   student may apply again.
 - ``GET /{id}/documents/{document_id}`` — private document
   download (``memberships.review`` only).
+- ``POST /{id}/renew`` — active or expired -> active for one
+  more year (``memberships.review``; Step 3).
+- ``POST /{id}/suspend`` / ``POST /{id}/reactivate`` — active
+  <-> suspended, both with a mandatory reason
+  (``memberships.review``; Step 3).
+- ``POST /expire-overdue`` — flip every active membership past
+  its ``valid_until`` to expired (``memberships.review``; Step 3).
+- ``GET /{id}/history`` — full status timeline
+  (``MembershipHistory``) plus the membership's audit rows
+  (``memberships.view``; Step 3).
 
 Every status change writes a ``MembershipHistory`` row and an
 audit row (``memberships.applied`` / ``.under_review`` /
-``.approved`` / ``.rejected``).
+``.approved`` / ``.rejected`` / ``.renewed`` / ``.suspended`` /
+``.reactivated`` / ``.expired``), with the ``old_value`` ->
+``new_value`` field pattern for the changed fields.
 """
 
 import re
@@ -65,6 +77,7 @@ from app.core.audit import record_audit
 from app.core.rate_limit import check_rate_limit
 from app.core.security import hash_password
 from app.db.models.access import Role, UserRole
+from app.db.models.audit import AuditLog
 from app.db.models.identity import Student, StudentStatus, User
 from app.db.models.membership import (
     Membership,
@@ -186,6 +199,27 @@ def _store_document(
     )
     db.add(document)
     return document
+
+
+def _status_change_details(
+    membership: Membership,
+    old_status: MembershipStatus | None,
+    new_status: MembershipStatus,
+    **extra,
+):
+    """Audit details with the old -> new field pattern (Phase 10 Step 2)."""
+    details = {
+        "application_id": membership.application_id,
+        "changed": [
+            {
+                "field": "status",
+                "old_value": old_status.value if old_status else None,
+                "new_value": new_status.value,
+            }
+        ],
+    }
+    details.update(extra)
+    return details
 
 
 def _add_history(
@@ -503,7 +537,9 @@ def mark_under_review(
         user_id=current_user.id,
         resource_type="membership",
         resource_id=membership.id,
-        details={"application_id": membership.application_id},
+        details=_status_change_details(
+            membership, MembershipStatus.PENDING, MembershipStatus.UNDER_REVIEW
+        ),
         ip_address=request.client.host if request.client else None,
     )
     db.commit()
@@ -615,11 +651,13 @@ def approve_membership(
         user_id=current_user.id,
         resource_type="membership",
         resource_id=membership.id,
-        details={
-            "application_id": membership.application_id,
-            "membership_number": membership.membership_number,
-            "user_id": str(user.id),
-        },
+        details=_status_change_details(
+            membership,
+            old_status,
+            MembershipStatus.ACTIVE,
+            membership_number=membership.membership_number,
+            user_id=str(user.id),
+        ),
         ip_address=request.client.host if request.client else None,
     )
     db.commit()
@@ -667,15 +705,279 @@ def reject_membership(
         user_id=current_user.id,
         resource_type="membership",
         resource_id=membership.id,
-        details={
-            "application_id": membership.application_id,
-            "rejection_reason": payload.reason.strip(),
-        },
+        details=_status_change_details(
+            membership,
+            old_status,
+            MembershipStatus.REJECTED,
+            rejection_reason=payload.reason.strip(),
+        ),
         ip_address=request.client.host if request.client else None,
     )
     db.commit()
     db.refresh(membership)
     return _membership_out(membership, db, detail=True)
+
+
+class ReasonRequest(BaseModel):
+    """A status change that must carry a reason."""
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class NoteRequest(BaseModel):
+    """An optional note for a status change."""
+
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.post("/{membership_id}/renew")
+def renew_membership(
+    request: Request,
+    membership_id: UUID,
+    payload: NoteRequest | None = None,
+    current_user: User = Depends(require_permission("memberships.review")),
+    db: Session = Depends(get_db),
+):
+    """Renew an active or expired membership for one more year.
+
+    Active: the term extends from the current ``valid_until``.
+    Expired: a fresh term starts now. Suspended, pending and
+    rejected memberships cannot be renewed.
+    """
+    membership = _get_membership_or_404(db, membership_id)
+    if membership.status not in (
+        MembershipStatus.ACTIVE,
+        MembershipStatus.EXPIRED,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Only an active or expired membership can be renewed.",
+        )
+    now = datetime.now(timezone.utc)
+    old_status = membership.status
+    old_valid_until = membership.valid_until
+    if (
+        old_status == MembershipStatus.EXPIRED
+        or old_valid_until is None
+        or old_valid_until < now
+    ):
+        membership.valid_from = now
+        membership.valid_until = now + timedelta(days=MEMBERSHIP_TERM_DAYS)
+    else:
+        membership.valid_until = old_valid_until + timedelta(days=MEMBERSHIP_TERM_DAYS)
+    membership.status = MembershipStatus.ACTIVE
+    note = payload.note.strip() if payload and payload.note else None
+    _add_history(
+        db,
+        membership,
+        old_status,
+        MembershipStatus.ACTIVE,
+        current_user.id,
+        note=note,
+    )
+    details = _status_change_details(membership, old_status, MembershipStatus.ACTIVE)
+    details["changed"].append(
+        {
+            "field": "valid_until",
+            "old_value": (old_valid_until.isoformat() if old_valid_until else None),
+            "new_value": membership.valid_until.isoformat(),
+        }
+    )
+    if note:
+        details["note"] = note
+    record_audit(
+        db,
+        "memberships.renewed",
+        user_id=current_user.id,
+        resource_type="membership",
+        resource_id=membership.id,
+        details=details,
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(membership)
+    return _membership_out(membership, db, detail=True)
+
+
+@router.post("/{membership_id}/suspend")
+def suspend_membership(
+    request: Request,
+    membership_id: UUID,
+    payload: ReasonRequest,
+    current_user: User = Depends(require_permission("memberships.review")),
+    db: Session = Depends(get_db),
+):
+    """Suspend an active membership (reason mandatory)."""
+    membership = _get_membership_or_404(db, membership_id)
+    if membership.status != MembershipStatus.ACTIVE:
+        raise HTTPException(
+            status_code=409,
+            detail="Only an active membership can be suspended.",
+        )
+    membership.status = MembershipStatus.SUSPENDED
+    _add_history(
+        db,
+        membership,
+        MembershipStatus.ACTIVE,
+        MembershipStatus.SUSPENDED,
+        current_user.id,
+        note=payload.reason.strip(),
+    )
+    record_audit(
+        db,
+        "memberships.suspended",
+        user_id=current_user.id,
+        resource_type="membership",
+        resource_id=membership.id,
+        details=_status_change_details(
+            membership,
+            MembershipStatus.ACTIVE,
+            MembershipStatus.SUSPENDED,
+            reason=payload.reason.strip(),
+        ),
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(membership)
+    return _membership_out(membership, db, detail=True)
+
+
+@router.post("/{membership_id}/reactivate")
+def reactivate_membership(
+    request: Request,
+    membership_id: UUID,
+    payload: ReasonRequest,
+    current_user: User = Depends(require_permission("memberships.review")),
+    db: Session = Depends(get_db),
+):
+    """Reactivate a suspended membership (reason mandatory)."""
+    membership = _get_membership_or_404(db, membership_id)
+    if membership.status != MembershipStatus.SUSPENDED:
+        raise HTTPException(
+            status_code=409,
+            detail="Only a suspended membership can be reactivated.",
+        )
+    membership.status = MembershipStatus.ACTIVE
+    _add_history(
+        db,
+        membership,
+        MembershipStatus.SUSPENDED,
+        MembershipStatus.ACTIVE,
+        current_user.id,
+        note=payload.reason.strip(),
+    )
+    record_audit(
+        db,
+        "memberships.reactivated",
+        user_id=current_user.id,
+        resource_type="membership",
+        resource_id=membership.id,
+        details=_status_change_details(
+            membership,
+            MembershipStatus.SUSPENDED,
+            MembershipStatus.ACTIVE,
+            reason=payload.reason.strip(),
+        ),
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(membership)
+    return _membership_out(membership, db, detail=True)
+
+
+@router.post("/expire-overdue")
+def expire_overdue_memberships(
+    request: Request,
+    current_user: User = Depends(require_permission("memberships.review")),
+    db: Session = Depends(get_db),
+):
+    """Flip every active membership past its valid_until to expired.
+
+    One MembershipHistory row and one audit row per membership.
+    Intended to be called by an admin (or a cron in Phase 17).
+    """
+    now = datetime.now(timezone.utc)
+    overdue = (
+        db.query(Membership)
+        .filter(
+            Membership.status == MembershipStatus.ACTIVE,
+            Membership.valid_until.isnot(None),
+            Membership.valid_until < now,
+        )
+        .all()
+    )
+    expired_ids = []
+    for membership in overdue:
+        _add_history(
+            db,
+            membership,
+            MembershipStatus.ACTIVE,
+            MembershipStatus.EXPIRED,
+            current_user.id,
+            note="Membership term expired.",
+        )
+        membership.status = MembershipStatus.EXPIRED
+        record_audit(
+            db,
+            "memberships.expired",
+            user_id=current_user.id,
+            resource_type="membership",
+            resource_id=membership.id,
+            details=_status_change_details(
+                membership,
+                MembershipStatus.ACTIVE,
+                MembershipStatus.EXPIRED,
+            ),
+            ip_address=request.client.host if request.client else None,
+        )
+        expired_ids.append(str(membership.id))
+    db.commit()
+    return {"expired_count": len(expired_ids), "expired_ids": expired_ids}
+
+
+@router.get("/{membership_id}/history")
+def get_membership_history(
+    membership_id: UUID,
+    current_user: User = Depends(require_permission("memberships.view")),
+    db: Session = Depends(get_db),
+):
+    """Full status timeline + audit log for one membership."""
+    membership = _get_membership_or_404(db, membership_id)
+    history = sorted(membership.history, key=lambda h: h.created_at)
+    audits = (
+        db.query(AuditLog)
+        .filter(
+            AuditLog.resource_type == "membership",
+            AuditLog.resource_id == membership.id,
+        )
+        .order_by(AuditLog.created_at)
+        .all()
+    )
+    return {
+        "membership_id": str(membership.id),
+        "application_id": membership.application_id,
+        "membership_number": membership.membership_number,
+        "current_status": membership.status.value,
+        "history": [
+            {
+                "old_status": h.old_status.value if h.old_status else None,
+                "new_status": h.new_status.value,
+                "note": h.note,
+                "changed_by_id": (str(h.changed_by_id) if h.changed_by_id else None),
+                "created_at": h.created_at.isoformat(),
+            }
+            for h in history
+        ],
+        "audit": [
+            {
+                "action": a.action,
+                "user_id": str(a.user_id) if a.user_id else None,
+                "details": a.details,
+                "created_at": a.created_at.isoformat(),
+            }
+            for a in audits
+        ],
+    }
 
 
 @router.get("/{membership_id}/documents/{document_id}")
