@@ -8,3 +8,8 @@ pydantic-settings==2.7.0
 # Alembic (migrations) arrives in Phase 7.
 sqlalchemy==2.0.36
 psycopg[binary]==3.2.4
+
+# Phase 6 D7 — Testing & lint (development only).
+pytest==8.3.4
+httpx==0.28.1
+ruff==0.8.4
