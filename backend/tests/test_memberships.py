@@ -362,3 +362,65 @@ def test_list_detail_and_document_download(client, db):
     # Unauthenticated list is 401.
     client.cookies.clear()
     assert client.get("/api/v1/memberships").status_code == 401
+
+
+def test_public_status_lookup_returns_status_only(client, db):
+    resp = apply(client)
+    assert resp.status_code == 201, resp.text
+    app_id = resp.json()["application_id"]
+    # No login needed; the number works case-insensitively.
+    client.cookies.clear()
+    resp = client.get(
+        "/api/v1/memberships/status", params={"application_id": app_id.lower()}
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["application_id"] == app_id
+    assert body["status"] == "pending"
+    assert body["membership_number"] is None
+    assert body["rejection_reason"] is None
+    # No student details leak through the public lookup.
+    assert "student" not in body
+    assert "full_name" not in body
+    assert "email" not in body
+    # Unknown number -> 404.
+    resp = client.get(
+        "/api/v1/memberships/status", params={"application_id": "SDA-2099-9999"}
+    )
+    assert resp.status_code == 404, resp.text
+
+
+def test_apply_stores_od08_consents(client, db):
+    resp = client.post(
+        "/api/v1/memberships/apply",
+        data=apply_form(
+            public_directory_consent="true",
+            profile_photo_consent="false",
+        ),
+        files=apply_files(),
+    )
+    assert resp.status_code == 201, resp.text
+    student = db.query(Student).filter_by(university_student_id="MOCK-2022-400").one()
+    assert student.public_directory_consent is True
+    assert student.profile_photo_consent is False
+    # A rejected applicant restates their choices on re-apply.
+    membership_id = resp.json()["id"]
+    login_as(client, db, "student_data_manager", "sdm@example.invalid")
+    resp = client.post(
+        f"/api/v1/memberships/{membership_id}/reject",
+        json={"reason": "Try again."},
+    )
+    assert resp.status_code == 200, resp.text
+    client.cookies.clear()
+    resp = client.post(
+        "/api/v1/memberships/apply",
+        data=apply_form(
+            public_directory_consent="false",
+            profile_photo_consent="true",
+        ),
+        files=apply_files(),
+    )
+    assert resp.status_code == 201, resp.text
+    db.refresh(student)
+    assert student.public_directory_consent is False
+    assert student.profile_photo_consent is True

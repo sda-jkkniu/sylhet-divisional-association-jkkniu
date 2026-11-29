@@ -47,6 +47,15 @@ export function getMyRegistrations(): Promise<{ items: MyRegistration[] }> {
   );
 }
 
+export function registerForEvent(
+  eventId: string,
+): Promise<{ id: string; status: string }> {
+  return apiFetch<{ id: string; status: string }>(
+    `/api/v1/events/${eventId}/register`,
+    { method: "POST" },
+  );
+}
+
 export function cancelMyRegistration(
   eventId: string,
 ): Promise<{ detail: string }> {

@@ -577,6 +577,79 @@ real database connection (`pg_ctlcluster 16 main start`).
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
+## Public engagement (Phase 16 Step 1)
+
+- Public `GET /api/v1/memberships/status?application_id=...`
+  (no login, 10/hour/IP): returns status, application and
+  membership numbers, dates and rejection reason only —
+  no student details. The apply endpoint now also takes
+  the OD-08 consent fields (`public_directory_consent`,
+  `profile_photo_consent`) and stores them on the student
+  record (a returning applicant restates them on re-apply).
+- Frontend `/contact` (bilingual validation, success
+  confirmation), 5-step `/membership/apply` (personal,
+  academic, address, two mandatory documents <=5 MB,
+  OD-08 consents + review, application number shown on
+  success) and `/membership/status` (lookup by
+  application number, status labels in Bangla/English).
+- Frontend build lesson: a `const` used only in a type
+  position still counts as unused — delete it, don't
+  leave dead declarations.
+
+## Public pages & member event registration (Phase 16 Step 2)
+
+- `/events/[id]` now has a self-service Register / Cancel
+  card for logged-in members (POST/DELETE
+  `/events/{id}/register`, state from
+  GET `/members/me/registrations`): seats shown as
+  registered / total, seats-full / closed / ended /
+  not-linked cases get friendly Bangla/English messages,
+  logged-out visitors get a login link.
+- `/my-events` page (the Member menu already linked to
+  it, but the file was missing — 404) now lists the
+  member's own registrations with cancel.
+- The last four Phase 5 placeholders are real pages:
+  `/about` (identity + live stats from /public/home),
+  `/membership` (SRS eligibility, process, 1-year term,
+  links to Apply/Status); `/vision-mission` and
+  `/history` honestly say the final text is being
+  prepared (OD-10 open) instead of inventing prose.
+  Stale "coming soon" descriptions of already-real
+  pages were fixed in the dictionary.
+- Backend error envelope: errors arrive as
+  ``{"error": {"code", "message"}}`` — the frontend
+  maps ``ApiError.message`` (the backend detail string)
+  to dictionary keys for friendly messages.
+- Live-check lesson: role names in the DB are slugs
+  (``member``, not ``Member``), and UUID PKs have no
+  server default — hand-written test inserts must pass
+  ``gen_random_uuid()`` for ``id`` on users/user_roles.
+
+## End-to-end & security verification (Phase 16 Step 3)
+
+- Verified live on the local DB (script kept at
+  ``~/workspace/sda-e2e/e2e-phase16.py``): (1) contact
+  POST -> inbox -> read -> resolved, with 2 audit rows;
+  (2) apply -> status lookup (no student data) -> admin
+  document review (401 unauthenticated, 200 admin) ->
+  approve (one-time temp password) -> first login
+  (``must_change_password=true``) -> password change ->
+  login with the new password, ``/account`` +
+  ``/my-events`` 200; (3) member register (201) ->
+  admin marks attended, member sees attended.
+- Security spot-checks: every admin route returns 401
+  unauthenticated and 403 for a Member
+  (``/admin/overview``, ``/admin/users``,
+  ``/admin/audit-logs``, student write routes, admin
+  membership detail); the public directory never
+  returns phone/email and hides non-consenting
+  students; public event detail shows only a
+  registration count.
+- Cleanup order matters (FKs): delete registrations,
+  membership documents/history, memberships, messages,
+  users, then the student; public applies leave
+  user-less audit rows — remove only the orphaned ones.
+
 ## Hosted database (Neon, Phase 7 Step 3)
 
 Production database: Neon PostgreSQL (Free Tier, OD-03). The
