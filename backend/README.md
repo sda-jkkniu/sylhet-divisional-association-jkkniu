@@ -247,6 +247,70 @@ real database connection (`pg_ctlcluster 16 main start`).
 - `GET /memberships/{id}/history` (`memberships.view`) — the
   full status timeline (`MembershipHistory`: old -> new, note,
   who, when) plus the membership's audit rows.
+
+## Committee API (Phase 12 Step 1)
+
+- `POST /committees` (`committees.manage`) — create a committee
+  (`name`, `name_bn`, `committee_type` executive/advisory/other,
+  `term_start`, `term_end`, `is_current`, `description`).
+  `term_end` must be on or after `term_start` (400).
+- `GET /committees` / `GET /committees/{id}`
+  (`committees.view`) — list (filters `committee_type`,
+  `is_current`, name search) and detail with positions and
+  members, privacy-shaped like the student list (full shape for
+  executive roles, basic shape otherwise).
+- `PATCH /committees/{id}` (`committees.manage`) — partial
+  update with field-level audit (`committees.updated`,
+  `old_value` -> `new_value`).
+- `DELETE /committees/{id}` (`committees.manage`) — only an
+  empty, non-current committee (409 otherwise), audited as
+  `committees.deleted`.
+- **`is_current` is per `committee_type`:** marking a committee
+  current archives only the previous current committee of the
+  SAME type (audited as `committees.current_changed`), so one
+  active Executive and one active Advisory council coexist.
+  `committee_type` lives on the `committees` table (migration
+  `de49ee1d308b`, server default `executive`).
+
+## Committee positions & members (Phase 12 Step 2)
+
+- `POST /committees/{id}/positions` (`committees.manage`) —
+  create a position (`title`, `title_bn`, `max_members`,
+  `sort_order`); `PATCH /committees/{id}/positions/{position_id}`
+  — edit with field-level audit; `DELETE` — only when no
+  members are assigned (409 otherwise). A duplicate title in
+  the same committee answers 409; `max_members` cannot be
+  lowered below the current member count.
+- `POST /committees/{id}/members` (`committees.manage`) —
+  assign a student to a position; `PATCH
+  /committees/{id}/members/{member_id}` — move to another
+  position in the same committee (old -> new position audited);
+  `DELETE` — remove from the committee (obyaahoti).
+- **409 guards:** inactive students cannot be assigned; one
+  student holds at most one position per committee (unique
+  constraint backstop); a full position (`max_members`
+  reached) rejects new members; the same position title in two
+  committees with overlapping terms is rejected.
+- Every position/member change is audited
+  (`committee_positions.created/updated/deleted`,
+  `committee_members.assigned/position_changed/removed`).
+
+## Committee RBAC, public sync & audit (Phase 12 Step 3)
+
+- All committee write endpoints require `committees.manage`
+  (Super Admin, President, General Secretary); `Member` gets
+  403 and unauthenticated callers 401 (verified for all 9
+  write endpoints in `tests/test_committee_public_sync.py`).
+- The public committee shape now includes `committee_type`,
+  and `/public/home` prefers the current **Executive**
+  committee when an Advisory council is current at the same
+  time (per-type `is_current`). Public pages hide members
+  without `public_directory_consent` and deactivated
+  (`is_active=False`) students.
+- The audit trail is verified end to end: create archives the
+  previous same-type current committee
+  (`committees.current_changed`), rename writes
+  `committees.updated` with `old_value` -> `new_value`.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

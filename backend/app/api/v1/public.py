@@ -29,7 +29,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.db.models.committee import Committee, CommitteeMember, CommitteePosition
+from app.db.models.committee import (
+    Committee,
+    CommitteeMember,
+    CommitteePosition,
+    CommitteeType,
+)
 from app.db.models.content import (
     Event,
     EventStatus,
@@ -197,6 +202,7 @@ def _committee_out(db: Session, committee: Committee) -> dict:
         "id": committee.id,
         "name": committee.name,
         "name_bn": committee.name_bn,
+        "committee_type": committee.committee_type.value,
         "term_start": committee.term_start,
         "term_end": committee.term_end,
         "is_current": committee.is_current,
@@ -234,7 +240,19 @@ def get_home(db: Session = Depends(get_db)) -> dict:
         .limit(3)
         .all()
     )
-    current = db.query(Committee).filter(Committee.is_current.is_(True)).first()
+    # The homepage shows the current Executive committee. Since
+    # is_current is per committee_type, an Advisory council may be
+    # current at the same time — prefer the executive one.
+    current = (
+        db.query(Committee)
+        .filter(
+            Committee.is_current.is_(True),
+            Committee.committee_type == CommitteeType.EXECUTIVE,
+        )
+        .first()
+    )
+    if current is None:
+        current = db.query(Committee).filter(Committee.is_current.is_(True)).first()
     gallery_preview = (
         db.query(GalleryMedia)
         .join(GalleryAlbum, GalleryAlbum.id == GalleryMedia.album_id)

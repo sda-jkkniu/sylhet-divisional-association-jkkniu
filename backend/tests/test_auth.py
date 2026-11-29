@@ -285,7 +285,8 @@ def test_rbac_president_matrix(client, db):
     assert client.get("/api/v1/students").status_code == 200
     # President has memberships.view — the real list now answers 200.
     assert client.get("/api/v1/memberships").status_code == 200
-    assert client.get("/api/v1/committees").status_code == 501
+    # President has committees.view — the real list now answers 200.
+    assert client.get("/api/v1/committees").status_code == 200
 
 
 def test_rbac_user_without_roles_denied(client, db):
