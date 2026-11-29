@@ -8,12 +8,14 @@ committee creation (FR-COM-04) — hence ``max_members``.
 
 from __future__ import annotations
 
+import enum
 from datetime import date
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Boolean,
     Date,
+    Enum,
     ForeignKey,
     Integer,
     String,
@@ -22,10 +24,22 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UUIDMixin
+from app.db.base import Base, TimestampMixin, UUIDMixin, str_enum_values
 
 if TYPE_CHECKING:
     from app.db.models.identity import Student
+
+
+class CommitteeType(str, enum.Enum):
+    """Kind of committee (Phase 12 Step 1).
+
+    The ``is_current`` rule is per type: one active Executive
+    committee AND one active Advisory council may coexist.
+    """
+
+    EXECUTIVE = "executive"
+    ADVISORY = "advisory"
+    OTHER = "other"
 
 
 class Committee(Base, UUIDMixin, TimestampMixin):
@@ -35,6 +49,16 @@ class Committee(Base, UUIDMixin, TimestampMixin):
 
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     name_bn: Mapped[str | None] = mapped_column(String(150))
+    committee_type: Mapped[CommitteeType] = mapped_column(
+        Enum(
+            CommitteeType,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="committee_type",
+        ),
+        nullable=False,
+        server_default="executive",
+    )
     term_start: Mapped[date] = mapped_column(Date, nullable=False)
     term_end: Mapped[date] = mapped_column(Date, nullable=False)
     is_current: Mapped[bool] = mapped_column(

@@ -247,6 +247,30 @@ real database connection (`pg_ctlcluster 16 main start`).
 - `GET /memberships/{id}/history` (`memberships.view`) — the
   full status timeline (`MembershipHistory`: old -> new, note,
   who, when) plus the membership's audit rows.
+
+## Committee API (Phase 12 Step 1)
+
+- `POST /committees` (`committees.manage`) — create a committee
+  (`name`, `name_bn`, `committee_type` executive/advisory/other,
+  `term_start`, `term_end`, `is_current`, `description`).
+  `term_end` must be on or after `term_start` (400).
+- `GET /committees` / `GET /committees/{id}`
+  (`committees.view`) — list (filters `committee_type`,
+  `is_current`, name search) and detail with positions and
+  members, privacy-shaped like the student list (full shape for
+  executive roles, basic shape otherwise).
+- `PATCH /committees/{id}` (`committees.manage`) — partial
+  update with field-level audit (`committees.updated`,
+  `old_value` -> `new_value`).
+- `DELETE /committees/{id}` (`committees.manage`) — only an
+  empty, non-current committee (409 otherwise), audited as
+  `committees.deleted`.
+- **`is_current` is per `committee_type`:** marking a committee
+  current archives only the previous current committee of the
+  SAME type (audited as `committees.current_changed`), so one
+  active Executive and one active Advisory council coexist.
+  `committee_type` lives on the `committees` table (migration
+  `de49ee1d308b`, server default `executive`).
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
