@@ -402,6 +402,36 @@ real database connection (`pg_ctlcluster 16 main start`).
   `slug` (unique, backfilled from titles) on news; the old
   `is_published` columns are dropped. The public API now
   filters on `status == published`.
+
+## Gallery API (Phase 14 Step 2)
+
+- `POST /gallery/albums` / `GET /gallery/albums` /
+  `GET /gallery/albums/{id}` / `PATCH` / `DELETE`
+  (`gallery.manage` for writes, `gallery.view` for reads).
+  Albums are `draft` or `published` (either direction).
+  Delete is allowed for a draft album (with its media and
+  files) or an empty published album; a published album
+  with media is 409 (move it to draft first).
+- `POST /gallery/albums/{id}/media` — one photo
+  (JPG/PNG/WebP, max 5 MB) or video (MP4, max 50 MB) per
+  call, validated by the shared helper in
+  `app/core/uploads.py` (400 for other formats, 413 when
+  oversize). Bilingual captions (`caption_en` /
+  `caption_bn`), `sort_order` (defaults to the next free
+  slot), and `is_cover` (at most one cover per album —
+  setting a new cover clears the old one).
+- `PATCH /gallery/albums/{id}/media/{media_id}` and
+  `DELETE .../media/{media_id}` — caption/order/cover
+  edits (field-level audit) and removal (file deleted too).
+- `POST /news/{id}/cover` — news cover photo through the
+  same image helper (photo only, max 5 MB).
+- Files live under `uploads/<kind>/<owner-hex>/` with uuid
+  names and are served publicly at
+  `/api/v1/public/files/<kind>/<owner-id>/<filename>`
+  (traversal-checked).
+- New columns (migration `63a159d09c7e`): `status`
+  (draft/published, existing albums backfilled as
+  published) on gallery albums, `caption_bn` on media.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

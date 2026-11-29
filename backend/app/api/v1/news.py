@@ -12,8 +12,9 @@
 
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,6 +22,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_permission
 from app.api.v1.events import _check_slug_format, _json_value, _slugify
 from app.core.audit import record_audit
+from app.core.uploads import (
+    delete_upload,
+    save_upload,
+    validate_media,
+)
 from app.db.models.content import ContentStatus, News
 from app.db.models.identity import User
 from app.db.session import get_db
@@ -311,3 +317,41 @@ def delete_article(
     db.delete(article)
     db.commit()
     return {"deleted": True, "id": str(article.id)}
+
+
+@router.post("/{news_ref}/cover", status_code=201)
+async def upload_cover(
+    request: Request,
+    news_ref: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_permission("news.edit")),
+    db: Session = Depends(get_db),
+):
+    """Upload (or replace) the article cover photo (max 5 MB)."""
+    article = _get_article_or_404(db, news_ref)
+    content = await file.read()
+    media_type, suffix = validate_media(content, file.filename or "")
+    if media_type != "photo":
+        raise HTTPException(status_code=400, detail="The cover must be a photo.")
+    # Remove a previous cover stored under uploads/news/.
+    if article.cover_image_url and "/public/files/news/" in article.cover_image_url:
+        delete_upload("news", article.id, Path(article.cover_image_url).name)
+    filename = save_upload("news", article.id, content, suffix)
+    article.cover_image_url = f"/api/v1/public/files/news/{article.id}/{filename}"
+    record_audit(
+        db,
+        "news.cover_uploaded",
+        user_id=current_user.id,
+        resource_type="news",
+        resource_id=article.id,
+        details={
+            "title": article.title,
+            "slug": article.slug,
+            "filename": file.filename,
+            "file_size": len(content),
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(article)
+    return _news_out(article, detail=True)

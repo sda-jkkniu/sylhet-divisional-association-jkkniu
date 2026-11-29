@@ -16,7 +16,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -330,20 +329,3 @@ async def upload_attachment(
     db.commit()
     db.refresh(notice)
     return _notice_out(notice, detail=True)
-
-
-def public_file_path(notice_id: uuid.UUID, filename: str) -> Path | None:
-    """Resolved path of a public notice PDF, or None if unsafe."""
-    if "/" in filename or "\\" in filename or filename.startswith("."):
-        return None
-    path = (UPLOADS_ROOT / notice_id.hex / filename).resolve()
-    if not str(path).startswith(str(UPLOADS_ROOT.resolve())):
-        return None
-    return path if path.is_file() else None
-
-
-def serve_public_file(notice_id: uuid.UUID, filename: str) -> FileResponse:
-    path = public_file_path(notice_id, filename)
-    if path is None:
-        raise HTTPException(status_code=404, detail="File not found.")
-    return FileResponse(path, media_type="application/pdf")

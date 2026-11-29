@@ -49,6 +49,13 @@ class GalleryMediaType(str, enum.Enum):
     VIDEO = "video"
 
 
+class GalleryAlbumStatus(str, enum.Enum):
+    """Publishing state of a gallery album (Phase 14 Step 2)."""
+
+    DRAFT = "draft"
+    PUBLISHED = "published"
+
+
 class ContentStatus(str, enum.Enum):
     """Publishing lifecycle of notices and news (Phase 14 Step 1)."""
 
@@ -187,6 +194,17 @@ class GalleryAlbum(Base, UUIDMixin, TimestampMixin):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     title_bn: Mapped[str | None] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[GalleryAlbumStatus] = mapped_column(
+        Enum(
+            GalleryAlbumStatus,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="gallery_album_status",
+        ),
+        default=GalleryAlbumStatus.DRAFT,
+        server_default="draft",
+        nullable=False,
+    )
     event_id: Mapped[object | None] = mapped_column(ForeignKey("events.id"))
 
     event: Mapped[Event | None] = relationship(back_populates="gallery_albums")
@@ -214,6 +232,7 @@ class GalleryMedia(Base, UUIDMixin, TimestampMixin):
     )
     file_url: Mapped[str] = mapped_column(String(500), nullable=False)
     caption: Mapped[str | None] = mapped_column(String(500))
+    caption_bn: Mapped[str | None] = mapped_column(String(500))
     is_cover: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )

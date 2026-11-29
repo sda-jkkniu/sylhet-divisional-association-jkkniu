@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -388,12 +389,22 @@ def get_news(article_id: UUID, db: Session = Depends(get_db)) -> dict:
     return _news_out(article, detail=True)
 
 
-@router.get("/files/notices/{notice_id}/{filename}")
-def get_notice_file(notice_id: UUID, filename: str):
-    """Serve a public notice PDF (uploaded via the admin API)."""
-    from app.api.v1.notices import serve_public_file
+@router.get("/files/{kind}/{owner_id}/{filename}")
+def get_public_file(kind: str, owner_id: UUID, filename: str):
+    """Serve a public uploaded file (notices PDF, gallery media,
+    news cover). Files live under ``uploads/<kind>/<owner-hex>/``
+    and are resolved with a traversal check."""
+    import mimetypes
 
-    return serve_public_file(notice_id, filename)
+    from app.core.uploads import resolve_upload
+
+    if kind not in ("notices", "gallery", "news"):
+        raise HTTPException(status_code=404, detail="File not found.")
+    path = resolve_upload(kind, owner_id, filename)
+    if path is None:
+        raise HTTPException(status_code=404, detail="File not found.")
+    media_type, _ = mimetypes.guess_type(path.name)
+    return FileResponse(path, media_type=media_type or "application/octet-stream")
 
 
 @router.get("/events")

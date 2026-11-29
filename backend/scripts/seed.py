@@ -46,6 +46,7 @@ from app.db.models.content import (
     EventRegistration,
     EventStatus,
     GalleryAlbum,
+    GalleryAlbumStatus,
     GalleryMedia,
     News,
     Notice,
@@ -493,6 +494,7 @@ def seed_mock_content(session: Session) -> dict[str, int]:
         {
             "title_bn": "[MOCK] নমুনা গ্যালারি অ্যালবাম",
             "description": "[MOCK] Sample album for development testing only.",
+            "status": GalleryAlbumStatus.PUBLISHED,
             "event_id": event.id,
         },
     )
