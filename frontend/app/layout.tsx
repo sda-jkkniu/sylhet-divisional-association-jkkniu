@@ -17,9 +17,9 @@ const notoBengali = Noto_Sans_Bengali({
 });
 
 export const metadata: Metadata = {
-  title: "সিলেট বিভাগীয় সমিতি – জাককানইবি | Sylhet Divisional Association – JKKNIU",
+  title: "সিলেট ডিভিশনাল এসোসিয়েশন – জাককানইবি | Sylhet Divisional Association – JKKNIU",
   description:
-    "সিলেট বিভাগীয় সমিতি, জাতীয় কবি কাজী নজরুল ইসলাম বিশ্ববিদ্যালয় — অফিসিয়াল ওয়েবসাইট ও অ্যাসোসিয়েশন ম্যানেজমেন্ট সিস্টেম।",
+    "সিলেট ডিভিশনাল এসোসিয়েশন, জাতীয় কবি কাজী নজরুল ইসলাম বিশ্ববিদ্যালয় — অফিসিয়াল ওয়েবসাইট ও অ্যাসোসিয়েশন ম্যানেজমেন্ট সিস্টেম।",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
