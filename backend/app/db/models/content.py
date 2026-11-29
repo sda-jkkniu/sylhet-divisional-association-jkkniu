@@ -18,7 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UUIDMixin
+from app.db.base import Base, TimestampMixin, UUIDMixin, str_enum_values
 
 if TYPE_CHECKING:
     from app.db.models.identity import Student
@@ -62,7 +62,12 @@ class Event(Base, UUIDMixin, TimestampMixin):
     )
     location: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[EventStatus] = mapped_column(
-        Enum(EventStatus, native_enum=False, name="event_status"),
+        Enum(
+            EventStatus,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="event_status",
+        ),
         default=EventStatus.DRAFT,
         server_default="draft",
         nullable=False,
@@ -93,7 +98,12 @@ class EventRegistration(Base, UUIDMixin, TimestampMixin):
         ForeignKey("students.id"), nullable=False
     )
     status: Mapped[RegistrationStatus] = mapped_column(
-        Enum(RegistrationStatus, native_enum=False, name="registration_status"),
+        Enum(
+            RegistrationStatus,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="registration_status",
+        ),
         default=RegistrationStatus.REGISTERED,
         server_default="registered",
         nullable=False,
@@ -160,7 +170,12 @@ class GalleryMedia(Base, UUIDMixin, TimestampMixin):
         ForeignKey("gallery_albums.id"), nullable=False
     )
     media_type: Mapped[GalleryMediaType] = mapped_column(
-        Enum(GalleryMediaType, native_enum=False, name="gallery_media_type"),
+        Enum(
+            GalleryMediaType,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="gallery_media_type",
+        ),
         default=GalleryMediaType.PHOTO,
         server_default="photo",
         nullable=False,
