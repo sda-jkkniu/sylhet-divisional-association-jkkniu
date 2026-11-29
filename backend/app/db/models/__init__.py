@@ -11,6 +11,7 @@ from app.db.models.access import (
     UserRole,
 )
 from app.db.models.audit import AuditLog
+from app.db.models.auth import PasswordResetToken, RefreshToken
 from app.db.models.committee import (
     Committee,
     CommitteeMember,
@@ -48,7 +49,9 @@ __all__ = [
     "MembershipHistory",
     "News",
     "Notice",
+    "PasswordResetToken",
     "Permission",
+    "RefreshToken",
     "Role",
     "RolePermission",
     "Student",

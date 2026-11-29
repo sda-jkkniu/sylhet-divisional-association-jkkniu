@@ -11,9 +11,9 @@ What it seeds:
 - 4 Sylhet Division districts (Phase 1 eligibility).
 - A starter set of 4 JKKNIU departments — confirm the full list
   before any real data import (Phase 10).
-- The 9 RBAC roles (Phase 2) and a starter permission set with
-  role assignments. The exact per-role matrix is finalised in
-  Phase 8 (Authentication & RBAC).
+- The 9 RBAC roles (Phase 2) and the final permission matrix
+  (Phase 8 Step 2), with role assignments synced on every run —
+  assignments removed from the matrix are removed from the DB too.
 - Mock students, memberships, committee, notice, news, event and
   gallery rows — every one marked ``[MOCK]``, with fake ``.invalid``
   emails and ``MOCK-`` IDs. No real person's name is used anywhere.
@@ -124,7 +124,11 @@ PERMISSIONS = [
     "contact_messages.view",
 ]
 
-# Starter role -> permission assignments (finalised in Phase 8).
+# Final role -> permission matrix (Phase 8 Step 2).
+# Cross-checked against Phase 2/3: committee positions are managed
+# by SA, PR, GS (committees.manage); contact messages are visible
+# to SA, GS, WOC only (contact_messages.view) — the President does
+# not get it. The Member role (OD-09) has students.view only.
 ROLE_PERMISSIONS = {
     "super_admin": PERMISSIONS,  # every permission
     "president": [
@@ -143,7 +147,6 @@ ROLE_PERMISSIONS = {
         "news.edit",
         "gallery.view",
         "admin.reports",
-        "contact_messages.view",
     ],
     "general_secretary": [
         "students.view",
@@ -232,6 +235,36 @@ def get_or_create(session: Session, model, filters: dict, defaults: dict):
     return row, True
 
 
+def sync_role_permissions(
+    session: Session, roles: dict, permissions: dict
+) -> dict[str, int]:
+    """Sync role -> permission assignments with ROLE_PERMISSIONS.
+
+    Creates missing assignments and removes assignments that are no
+    longer in the matrix, so a changed matrix is applied by re-running
+    the seed instead of leaving stale permissions behind. Returns
+    how many rows were created and removed.
+    """
+    created = removed = 0
+    for role_name, permission_names in ROLE_PERMISSIONS.items():
+        role = roles[role_name]
+        desired = {permissions[name].id for name in permission_names}
+        existing = session.query(RolePermission).filter_by(role_id=role.id).all()
+        for row in existing:
+            if row.permission_id not in desired:
+                session.delete(row)
+                removed += 1
+        have = {row.permission_id for row in existing}
+        for permission_id in desired - have:
+            session.add(RolePermission(role_id=role.id, permission_id=permission_id))
+            created += 1
+    session.flush()
+    return {
+        "role_permissions_created": created,
+        "role_permissions_removed": removed,
+    }
+
+
 def seed_reference(session: Session) -> dict[str, int]:
     """Seed districts, departments, roles, permissions, assignments."""
     counts = {"districts": 0, "departments": 0, "roles": 0, "permissions": 0}
@@ -263,15 +296,7 @@ def seed_reference(session: Session) -> dict[str, int]:
         permission, created = get_or_create(session, Permission, {"name": name}, {})
         permissions[name] = permission
         counts["permissions"] += created
-    for role_name, permission_names in ROLE_PERMISSIONS.items():
-        role = roles[role_name]
-        for permission_name in permission_names:
-            get_or_create(
-                session,
-                RolePermission,
-                {"role_id": role.id, "permission_id": permissions[permission_name].id},
-                {},
-            )
+    counts.update(sync_role_permissions(session, roles, permissions))
     return counts
 
 

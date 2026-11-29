@@ -56,6 +56,55 @@ real database connection (`pg_ctlcluster 16 main start`).
 .venv/bin/alembic check             # models vs database in sync?
 ```
 
+## Authentication (Phase 8 Step 1)
+
+- Passwords: bcrypt, cost 12. Plain passwords are never stored.
+- `POST /api/v1/auth/login` — email + password; sets an
+  `access_token` cookie (JWT, 8 hours) and a `refresh_token` cookie
+  (opaque, 7 days). Both are httpOnly.
+- `POST /api/v1/auth/refresh` — rotates the refresh token. Replaying
+  an already-rotated token is treated as theft: every refresh token
+  of that user is revoked.
+- `POST /api/v1/auth/logout` — revokes the refresh token, clears
+  cookies. `GET /api/v1/auth/me` — the logged-in user.
+  `POST /api/v1/auth/change-password` — also revokes all refresh
+  tokens, so every session must log in again.
+- Lockout: 5 failed logins inside 15 minutes lock the account for
+  15 minutes (HTTP 423). Auth events are written to `audit_logs`.
+- Note: logout revokes the refresh token and clears the cookies,
+  but an already-issued access token stays valid until it expires
+  (at most 8 hours) — that is normal for stateless JWTs; the
+  frontend deletes the cookies, so the user is logged out.
+- The access token is also accepted as an `Authorization: Bearer`
+  header (API clients and tests).
+- Admin accounts are created by the `create_admin.py` script
+  (Phase 8 Step 3) — there is no public registration endpoint.
+
+## RBAC (Phase 8 Step 2)
+
+- Permissions are named `resource.action` (22 total). The final
+  9-role matrix lives in `scripts/seed.py` (`ROLE_PERMISSIONS`) —
+  89 assignments. Cross-checked with Phase 2/3: committee positions
+  are managed by SA, PR, GS (`committees.manage`); contact messages
+  are visible to SA, GS, WOC only (`contact_messages.view`).
+- Use `Depends(require_permission("students.view"))` on an endpoint.
+  A denied request writes an `auth.permission_denied` audit row and
+  answers 403.
+- Re-running the seed syncs the matrix: assignments removed from
+  `ROLE_PERMISSIONS` are deleted from the database too.
+
+## Password reset (Phase 8 Step 2)
+
+- `POST /api/v1/auth/forgot-password` always answers the same
+  generic message, whether or not the email has an account. The
+  token is stored SHA-256 hashed, valid for 1 hour, single-use; a
+  new request invalidates earlier unused tokens.
+- `POST /api/v1/auth/reset-password` sets the new password and
+  revokes every refresh token, so all sessions must log in again.
+- Delivery: in development the token is returned in the
+  forgot-password response (no email route exists yet); in
+  production it must be sent by email (Phase 17).
+
 ## Hosted database (Neon, Phase 7 Step 3)
 
 Production database: Neon PostgreSQL (Free Tier, OD-03). The

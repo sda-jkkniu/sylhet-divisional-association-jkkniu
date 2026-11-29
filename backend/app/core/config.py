@@ -27,11 +27,20 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
 
     # Dummy placeholder — real value belongs in `.env`, never in GitHub.
-    database_url: str = (
-        "postgresql+psycopg://user:password@localhost:5432/sda_db"
-    )
+    database_url: str = "postgresql+psycopg://user:password@localhost:5432/sda_db"
     # Dummy placeholder — must be replaced with a long random key in `.env`.
     jwt_secret_key: str = "change-me-in-production"
+    # JWT settings (Phase 8): access token 8 hours, refresh token 7 days.
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 480
+    refresh_token_expire_days: int = 7
+    # Login lockout (Phase 8 Step 1, Phase 2 decision): 5 failed
+    # attempts inside 15 minutes lock the account for 15 minutes.
+    max_failed_logins: int = 5
+    lockout_minutes: int = 15
+    # Password reset tokens (Phase 8 Step 2, Phase 2 decision):
+    # 1 hour, single-use, stored hashed.
+    reset_token_expire_minutes: int = 60
 
     next_public_api_url: str = "http://localhost:8000"
 
