@@ -376,6 +376,32 @@ real database connection (`pg_ctlcluster 16 main start`).
   Super Admin, President, General Secretary, Website
   Operations Coordinator and Event Manager may write;
   Member and Technical Team get 403, unauthenticated 401.
+
+## Notice & News API (Phase 14 Step 1)
+
+- `POST /notices` / `POST /news` (`notices.create` /
+  `news.create`) — create as `draft`. News `slug` is
+  auto-generated from the title (unique, 409 on a clash) or
+  supplied explicitly; a title change never renames it.
+- `GET /notices` / `GET /news` (`notices.view` /
+  `news.view`) — list (status, category, name search;
+  pinned notices first) and detail (news by id or slug).
+- `PATCH` (`notices.edit` / `news.edit`) — partial update
+  with field-level audit. Status follows `draft -> published
+  -> archived` (draft may archive directly; `archived` is
+  terminal — 409 otherwise). `published_at` is set on the
+  first publish.
+- `DELETE` — only draft or archived items (published -> 409,
+  archive first), audited.
+- `POST /notices/{id}/attachment` — PDF upload (max 10 MB,
+  PDF only, 400/413 otherwise); the file is served publicly
+  at `/api/v1/public/files/notices/{id}/{filename}`.
+- New columns (migration `52dde9692b08`): `status`
+  (draft/published/archived, backfilled from the old
+  `is_published`), `is_pinned` + `category` on notices,
+  `slug` (unique, backfilled from titles) on news; the old
+  `is_published` columns are dropped. The public API now
+  filters on `status == published`.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

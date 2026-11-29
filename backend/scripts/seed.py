@@ -41,6 +41,7 @@ from app.db.models.committee import (
     CommitteePosition,
 )
 from app.db.models.content import (
+    ContentStatus,
     Event,
     EventRegistration,
     EventStatus,
@@ -465,7 +466,8 @@ def seed_mock_content(session: Session) -> dict[str, int]:
         {
             "title_bn": "[MOCK] স্বাগতম নোটিশ",
             "body": "[MOCK] This is sample data for development testing only.",
-            "is_published": True,
+            "status": ContentStatus.PUBLISHED,
+            "category": "general",
             "published_at": datetime(2026, 11, 29, tzinfo=timezone.utc),
         },
     )
@@ -476,8 +478,9 @@ def seed_mock_content(session: Session) -> dict[str, int]:
         {"title": "[MOCK] Sample News Article"},
         {
             "title_bn": "[MOCK] নমুনা সংবাদ",
+            "slug": "mock-sample-news-article",
             "body": "[MOCK] This is sample data for development testing only.",
-            "is_published": True,
+            "status": ContentStatus.PUBLISHED,
             "published_at": datetime(2026, 11, 29, tzinfo=timezone.utc),
         },
     )

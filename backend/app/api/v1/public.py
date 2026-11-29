@@ -2,7 +2,7 @@
 
 No login required. Only published / consented data is ever returned:
 
-- Notices and news: only ``is_published=True`` rows.
+- Notices and news: only ``status == published`` rows.
 - Events: only ``published`` / ``ongoing`` / ``completed`` — drafts
   and cancelled events are hidden (a 404, so their existence is
   not revealed either).
@@ -36,6 +36,7 @@ from app.db.models.committee import (
     CommitteeType,
 )
 from app.db.models.content import (
+    ContentStatus,
     Event,
     EventRegistration,
     EventStatus,
@@ -80,6 +81,9 @@ def _notice_out(notice: Notice, detail: bool = False) -> dict:
         "id": notice.id,
         "title": notice.title,
         "title_bn": notice.title_bn,
+        "status": notice.status.value,
+        "is_pinned": notice.is_pinned,
+        "category": notice.category,
         "published_at": notice.published_at,
     }
     if detail:
@@ -95,6 +99,8 @@ def _news_out(article: News, detail: bool = False) -> dict:
         "id": article.id,
         "title": article.title,
         "title_bn": article.title_bn,
+        "slug": article.slug,
+        "status": article.status.value,
         "published_at": article.published_at,
         "cover_image_url": article.cover_image_url,
     }
@@ -245,7 +251,7 @@ def get_home(db: Session = Depends(get_db)) -> dict:
     """Everything the homepage needs, in one call."""
     notices = (
         db.query(Notice)
-        .filter(Notice.is_published.is_(True))
+        .filter(Notice.status == ContentStatus.PUBLISHED)
         .order_by(Notice.published_at.desc().nulls_last(), Notice.created_at.desc())
         .limit(5)
         .all()
@@ -324,7 +330,7 @@ def list_notices(
 ) -> dict:
     """Published notices, newest first."""
     limit = _clamp_limit(limit)
-    query = db.query(Notice).filter(Notice.is_published.is_(True))
+    query = db.query(Notice).filter(Notice.status == ContentStatus.PUBLISHED)
     total = query.count()
     rows = (
         query.order_by(
@@ -342,7 +348,7 @@ def get_notice(notice_id: UUID, db: Session = Depends(get_db)) -> dict:
     """One published notice. Unpublished ids answer 404."""
     notice = (
         db.query(Notice)
-        .filter(Notice.id == notice_id, Notice.is_published.is_(True))
+        .filter(Notice.id == notice_id, Notice.status == ContentStatus.PUBLISHED)
         .first()
     )
     if notice is None:
@@ -358,7 +364,7 @@ def list_news(
 ) -> dict:
     """Published news articles, newest first."""
     limit = _clamp_limit(limit)
-    query = db.query(News).filter(News.is_published.is_(True))
+    query = db.query(News).filter(News.status == ContentStatus.PUBLISHED)
     total = query.count()
     rows = (
         query.order_by(News.published_at.desc().nulls_last(), News.created_at.desc())
@@ -374,12 +380,20 @@ def get_news(article_id: UUID, db: Session = Depends(get_db)) -> dict:
     """One published news article. Unpublished ids answer 404."""
     article = (
         db.query(News)
-        .filter(News.id == article_id, News.is_published.is_(True))
+        .filter(News.id == article_id, News.status == ContentStatus.PUBLISHED)
         .first()
     )
     if article is None:
         raise HTTPException(status_code=404, detail="News article not found.")
     return _news_out(article, detail=True)
+
+
+@router.get("/files/notices/{notice_id}/{filename}")
+def get_notice_file(notice_id: UUID, filename: str):
+    """Serve a public notice PDF (uploaded via the admin API)."""
+    from app.api.v1.notices import serve_public_file
+
+    return serve_public_file(notice_id, filename)
 
 
 @router.get("/events")

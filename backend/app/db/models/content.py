@@ -49,6 +49,14 @@ class GalleryMediaType(str, enum.Enum):
     VIDEO = "video"
 
 
+class ContentStatus(str, enum.Enum):
+    """Publishing lifecycle of notices and news (Phase 14 Step 1)."""
+
+    DRAFT = "draft"
+    PUBLISHED = "published"
+    ARCHIVED = "archived"
+
+
 class Event(Base, UUIDMixin, TimestampMixin):
     """An association event."""
 
@@ -126,9 +134,21 @@ class Notice(Base, UUIDMixin, TimestampMixin):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     body_bn: Mapped[str | None] = mapped_column(Text)
     pdf_url: Mapped[str | None] = mapped_column(String(500))
-    is_published: Mapped[bool] = mapped_column(
+    status: Mapped[ContentStatus] = mapped_column(
+        Enum(
+            ContentStatus,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="content_status",
+        ),
+        default=ContentStatus.DRAFT,
+        server_default="draft",
+        nullable=False,
+    )
+    is_pinned: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )
+    category: Mapped[str | None] = mapped_column(String(100))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by_id: Mapped[object | None] = mapped_column(ForeignKey("users.id"))
 
@@ -140,11 +160,20 @@ class News(Base, UUIDMixin, TimestampMixin):
 
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     title_bn: Mapped[str | None] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     body_bn: Mapped[str | None] = mapped_column(Text)
     cover_image_url: Mapped[str | None] = mapped_column(String(500))
-    is_published: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="false", nullable=False
+    status: Mapped[ContentStatus] = mapped_column(
+        Enum(
+            ContentStatus,
+            native_enum=False,
+            values_callable=str_enum_values,
+            name="content_status",
+        ),
+        default=ContentStatus.DRAFT,
+        server_default="draft",
+        nullable=False,
     )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by_id: Mapped[object | None] = mapped_column(ForeignKey("users.id"))
