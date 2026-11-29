@@ -9,6 +9,9 @@ Association Management System.
 - **D2:** Environment configuration via `pydantic-settings` (`app/core/config.py`)
 - **D3:** PostgreSQL connection via SQLAlchemy (`app/db/session.py`, `check_database()`)
 - **D4:** Health Check API (`app/api/v1/health.py`, `GET /api/v1/health`)
+- **D5:** CORS (from `ALLOWED_ORIGINS`), security headers, 10 MB request limit
+- **D6:** Versioned API structure (`app/api/v1/`, standard error format)
+- **D7:** Automated tests (`tests/`, `pytest`) and lint/format (`ruff`)
 
 ## Setup (Cloud Workspace / local development)
 
@@ -24,6 +27,17 @@ uvicorn app.main:app --reload --port 8000
 - API root: http://localhost:8000/
 - Health check: http://localhost:8000/api/v1/health
 - Interactive docs: http://localhost:8000/docs
+
+## Tests & lint
+
+```bash
+.venv/bin/python -m pytest -v   # 11 tests: health, CORS, security
+.venv/bin/ruff check app tests conftest.py
+.venv/bin/ruff format --check app tests conftest.py
+```
+
+PostgreSQL must be running locally for the health test that checks a
+real database connection (`pg_ctlcluster 16 main start`).
 
 ## Project layout
 
