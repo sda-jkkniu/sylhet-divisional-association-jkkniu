@@ -37,6 +37,10 @@ class MembershipStatus(str, enum.Enum):
     UNDER_REVIEW = "under_review"
     ACTIVE = "active"
     REJECTED = "rejected"
+    # Phase 11 Step 3: a term that ran out, and a membership paused
+    # for disciplinary or administrative reasons.
+    EXPIRED = "expired"
+    SUSPENDED = "suspended"
 
 
 class MembershipDocumentType(str, enum.Enum):
@@ -78,6 +82,13 @@ class Membership(Base, UUIDMixin, TimestampMixin):
         nullable=False,
     )
     application_id: Mapped[str | None] = mapped_column(String(30), unique=True)
+    # Phase 11 Step 2: the public Membership ID, e.g. SDA-M-2026-0001.
+    # Assigned on approval only; NULL while pending/under review/
+    # rejected. The term runs valid_from -> valid_until (1 year
+    # from approval; Step 3 renewals extend valid_until).
+    membership_number: Mapped[str | None] = mapped_column(String(30), unique=True)
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     applied_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

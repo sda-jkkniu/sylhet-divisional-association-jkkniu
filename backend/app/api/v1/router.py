@@ -11,6 +11,7 @@ from app.api.v1 import (
     auth,
     committees,
     health,
+    member,
     memberships,
     public,
     student_import,
@@ -26,5 +27,6 @@ router.include_router(public.router)
 # GET /students/{student_id} route below.
 router.include_router(student_import.router)
 router.include_router(students.router)
+router.include_router(member.router)
 router.include_router(memberships.router)
 router.include_router(committees.router)

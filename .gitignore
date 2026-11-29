@@ -22,6 +22,9 @@ build/
 .DS_Store
 Thumbs.db
 
+# Uploaded private files (membership documents, etc.) — never in git
+uploads/
+
 # Editor
 .vscode/*
 !.vscode/extensions.json
