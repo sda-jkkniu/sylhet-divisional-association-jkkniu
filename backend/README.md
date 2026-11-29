@@ -80,6 +80,31 @@ real database connection (`pg_ctlcluster 16 main start`).
 - Admin accounts are created by the `create_admin.py` script
   (Phase 8 Step 3) — there is no public registration endpoint.
 
+## RBAC (Phase 8 Step 2)
+
+- Permissions are named `resource.action` (22 total). The final
+  9-role matrix lives in `scripts/seed.py` (`ROLE_PERMISSIONS`) —
+  89 assignments. Cross-checked with Phase 2/3: committee positions
+  are managed by SA, PR, GS (`committees.manage`); contact messages
+  are visible to SA, GS, WOC only (`contact_messages.view`).
+- Use `Depends(require_permission("students.view"))` on an endpoint.
+  A denied request writes an `auth.permission_denied` audit row and
+  answers 403.
+- Re-running the seed syncs the matrix: assignments removed from
+  `ROLE_PERMISSIONS` are deleted from the database too.
+
+## Password reset (Phase 8 Step 2)
+
+- `POST /api/v1/auth/forgot-password` always answers the same
+  generic message, whether or not the email has an account. The
+  token is stored SHA-256 hashed, valid for 1 hour, single-use; a
+  new request invalidates earlier unused tokens.
+- `POST /api/v1/auth/reset-password` sets the new password and
+  revokes every refresh token, so all sessions must log in again.
+- Delivery: in development the token is returned in the
+  forgot-password response (no email route exists yet); in
+  production it must be sent by email (Phase 17).
+
 ## Hosted database (Neon, Phase 7 Step 3)
 
 Production database: Neon PostgreSQL (Free Tier, OD-03). The
