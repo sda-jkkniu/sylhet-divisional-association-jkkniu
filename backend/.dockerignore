@@ -1,0 +1,9 @@
+# Never bake secrets, local state or the venv into the image.
+.env
+.env.local
+.venv
+__pycache__
+.pytest_cache
+.ruff_cache
+uploads
+*.pyc
