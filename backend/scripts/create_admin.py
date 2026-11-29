@@ -60,9 +60,7 @@ def create_admin(session: Session, email: str, full_name: str, role_name: str) -
     email = email.strip().lower()
     role = session.query(Role).filter_by(name=role_name).one_or_none()
     if role is None:
-        raise ValueError(
-            f"Role '{role_name}' does not exist — run the seed first."
-        )
+        raise ValueError(f"Role '{role_name}' does not exist — run the seed first.")
     user = session.query(User).filter_by(email=email).one_or_none()
     created = False
     if user is None:
