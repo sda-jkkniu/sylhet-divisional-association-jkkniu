@@ -8,6 +8,7 @@ placeholders for now — their real endpoints arrive in Phases 10–12.
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    admin,
     auth,
     committees,
     events,
@@ -38,3 +39,4 @@ router.include_router(events.router)
 router.include_router(notices.router)
 router.include_router(news.router)
 router.include_router(gallery.router)
+router.include_router(admin.router)

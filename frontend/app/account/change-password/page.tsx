@@ -73,6 +73,11 @@ export default function Page() {
           <p className="text-sm text-muted">
             {t.auth.changePasswordDescription}
           </p>
+          {user !== null && user.must_change_password ? (
+            <p className="rounded-md bg-warning-light px-3 py-2 text-sm font-medium text-warning">
+              {t.admin.mustChangePassword}
+            </p>
+          ) : null}
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">

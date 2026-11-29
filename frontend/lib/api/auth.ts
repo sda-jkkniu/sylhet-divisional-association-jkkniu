@@ -12,6 +12,9 @@ export interface AuthUser {
   id: string;
   email: string;
   full_name: string;
+  roles: string[];
+  permissions: string[];
+  must_change_password: boolean;
 }
 
 export interface LoginResponse {

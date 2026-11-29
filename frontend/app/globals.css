@@ -13,6 +13,7 @@
   --color-line: #d9e2ec;
   --color-error: #c0392b;
   --color-warning: #b7791f;
+  --color-warning-light: #fdf3e0;
   --color-info: #2b6cb0;
 
   --font-sans: var(--font-inter), var(--font-noto-bengali), system-ui, sans-serif;

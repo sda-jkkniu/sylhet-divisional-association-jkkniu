@@ -40,6 +40,7 @@ from app.core.security import (
     new_refresh_token,
     verify_password,
 )
+from app.db.models.access import Permission, Role, RolePermission, UserRole
 from app.db.models.auth import PasswordResetToken, RefreshToken
 from app.db.models.identity import User
 from app.db.session import get_db
@@ -89,12 +90,39 @@ def _client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-def _user_out(user: User) -> dict:
-    """Public shape of a user (never includes the password hash)."""
+def _user_out(user: User, db: Session) -> dict:
+    """Public shape of a user (never includes the password hash).
+
+    Includes the roles and permissions the frontend needs for its
+    role-based navigation, plus ``must_change_password`` (Phase 15
+    Step 1) so the frontend can force a password change.
+    """
+    roles = [
+        row[0]
+        for row in db.query(Role.name)
+        .join(UserRole, UserRole.role_id == Role.id)
+        .filter(UserRole.user_id == user.id)
+        .order_by(Role.name)
+        .all()
+    ]
+    permissions = sorted(
+        {
+            row[0]
+            for row in db.query(Permission.name)
+            .join(RolePermission, RolePermission.permission_id == Permission.id)
+            .join(Role, Role.id == RolePermission.role_id)
+            .join(UserRole, UserRole.role_id == Role.id)
+            .filter(UserRole.user_id == user.id)
+            .all()
+        }
+    )
     return {
         "id": str(user.id),
         "email": user.email,
         "full_name": user.full_name,
+        "roles": roles,
+        "permissions": permissions,
+        "must_change_password": user.must_change_password,
     }
 
 
@@ -237,7 +265,7 @@ def login(
     )
     db.commit()
     _set_auth_cookies(response, access, raw_refresh)
-    return {"user": _user_out(user)}
+    return {"user": _user_out(user, db)}
 
 
 @router.post("/refresh")
@@ -310,9 +338,12 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 
 
 @router.get("/me")
-def me(current_user: User = Depends(get_current_user)):
+def me(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """Return the logged-in user."""
-    return {"user": _user_out(current_user)}
+    return {"user": _user_out(current_user, db)}
 
 
 @router.post("/forgot-password")
@@ -390,6 +421,7 @@ def reset_password(
     user = row.user
     row.used_at = now
     user.password_hash = hash_password(payload.new_password)
+    user.must_change_password = False
     user.failed_login_attempts = 0
     user.last_failed_at = None
     user.locked_until = None
@@ -412,6 +444,7 @@ def change_password(
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(status_code=401, detail="Current password is wrong.")
     current_user.password_hash = hash_password(payload.new_password)
+    current_user.must_change_password = False
     _revoke_all_refresh_tokens(db, current_user.id)
     record_audit(
         db,

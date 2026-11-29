@@ -625,6 +625,13 @@ def approve_membership(
                     ),
                 )
             existing.student_id = student.id
+            # A reused account gets a fresh one-time password too,
+            # so the approve response always carries a working
+            # temporary password (previously it returned None and
+            # the member had no way in — Phase 15 Step 1 fix).
+            temp_password = _generate_temp_password()
+            existing.password_hash = hash_password(temp_password)
+            existing.must_change_password = True
             user = existing
         else:
             temp_password = _generate_temp_password()
@@ -633,6 +640,7 @@ def approve_membership(
                 password_hash=hash_password(temp_password),
                 full_name=student.full_name,
                 student_id=student.id,
+                must_change_password=True,
             )
             db.add(user)
             db.flush()

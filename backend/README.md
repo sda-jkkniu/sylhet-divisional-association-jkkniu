@@ -454,6 +454,126 @@ real database connection (`pg_ctlcluster 16 main start`).
 - Audit trail verified: notice/news/gallery creation,
   status changes (draft -> published old -> new), title
   and caption edits, cover flips and media uploads.
+
+## Admin Dashboard (Phase 15 Step 1)
+
+- `GET /api/v1/admin/overview` — aggregate counts for the
+  dashboard landing page (active students by current /
+  alumni, pending + active memberships, upcoming events,
+  published notices / news / albums) and the 10 most
+  recent audit rows. Any staff role may read it; a pure
+  Member gets 403.
+- `users.must_change_password` (migration `60b93d72c6cb`,
+  default false — existing accounts unaffected). Accounts
+  created with a one-time temporary password at membership
+  approval get the flag; `POST /auth/change-password` and
+  `POST /auth/reset-password` clear it.
+- `GET /auth/me` and the login response now carry the
+  user's `roles`, `permissions` and `must_change_password`
+  so the frontend can build role-based navigation and
+  force a password change.
+- Membership approval fix (same change): when approval
+  reuses an existing account, its password is now reset to
+  the returned one-time password (previously the response
+  carried `temporary_password: null` and the member had no
+  way in).
+- Frontend `/admin` shell: navy sidebar (hamburger drawer
+  on mobile), top bar with language switcher + logout,
+  menu filtered by the user's permissions
+  (`frontend/lib/admin/nav.ts`); `/admin` overview page
+  with stat cards + recent activity. A temporary-password
+  login redirects to `/account/change-password` from every
+  route until the password is changed.
+
+## Admin Dashboard (Phase 15 Step 2)
+
+- `GET /api/v1/members/me/registrations` — the Member's
+  own event registrations (event + status), the only
+  registration list a Member may read (they hold no
+  ``events.*`` permission).
+- Frontend `/admin/students`: search + department /
+  district / session / status filters, role-shaped table
+  (phone/email only for privileged roles), create/edit in
+  a modal (department/district picked from the public
+  reference endpoints), soft-deactivate, role-shaped CSV
+  export. `/admin/students/import`: template download
+  (CSV/XLSX), file upload, per-row preview with errors,
+  import of the valid rows only.
+- Frontend `/admin/memberships`: status filter chips +
+  search; detail page with student record, private
+  document download (reviewers only), status history
+  timeline and review actions — approve (the one-time
+  temporary password + Membership ID are shown once, in
+  a warning modal with copy buttons), reject / suspend /
+  reactivate with a mandatory reason, under-review,
+  renew, expire-overdue.
+- Member self-service: `/account` (own profile — only
+  the five OD-09 fields editable, verified fields
+  read-only) and `/my-events` (own registrations with
+  cancel), both inside the dashboard shell; a Member now
+  gets their own sidebar menu instead of the staff-only
+  note. `/account/change-password` also renders inside
+  the shell now.
+- Frontend build lesson (Next.js 16): `usePathname` in
+  the shell layout breaks prerendering of dynamic routes
+  — the shell streams behind a `<Suspense>` boundary.
+
+## Admin Dashboard (Phase 15 Step 3)
+
+- No backend change in this step — the Phase 12/13
+  committee and event APIs are reused as-is.
+- Frontend `/admin/committees`: type / current filters,
+  search, create/edit in a modal (term dates, type,
+  current flag with the same-type auto-archive warning),
+  delete (guarded by the API). Detail page
+  `/admin/committees/[id]`: position CRUD (delete
+  blocked while members are assigned), member assign
+  (student search + position pick), change position,
+  remove; the 409 guards are translated into plain
+  Bangla/English (term overlap, duplicate member, full
+  position, inactive student).
+- Frontend `/admin/events`: status filter chips +
+  search, create/edit in a modal (bilingual title and
+  description, date-times picked in Dhaka time and sent
+  with the +06:00 offset, venue, seat limit, registration
+  open), lifecycle buttons (draft → published → ongoing
+  → completed, cancel anytime), delete for drafts only.
+  Detail page `/admin/events/[id]`: event info, lifecycle
+  actions, participant list (privacy-shaped, status
+  filter), attendance marking, admin registration of a
+  student, CSV export.
+- Frontend build lesson (dictionary): `eventDate` and
+  `cancelled` keys already existed from Step 2 — the new
+  form label was renamed `eventDateTime` and the
+  duplicate status key removed.
+
+## Admin Dashboard (Phase 15 Step 4)
+
+- New model `ContactMessage` (name, email, subject,
+  message, status unread/read/resolved) + migration
+  `06e24a745f59`; the database now has 24 tables and
+  `test_all_24_tables_are_defined` covers the set.
+- New admin endpoints (all permission-gated, field-level
+  audit where they change data): `GET /admin/users`
+  (search + role filter) and `PATCH /admin/users/{id}/roles`
+  (replaces the role set; a Super Admin cannot remove
+  their own Super Admin role — 400), `GET /admin/audit-logs`
+  (action / resource type / user / date filters),
+  `GET /admin/contact-messages` + `PATCH .../{id}`
+  (mark read / resolved). New public endpoint
+  `POST /public/contact` (5/hour/IP) stores messages —
+  no email is sent in the MVP.
+- Frontend `/admin/notices` (bilingual form, pin,
+  category, lifecycle draft -> published -> archived,
+  10 MB PDF upload), `/admin/news` (bilingual form,
+  slug shown, lifecycle, cover upload), `/admin/gallery`
+  (album list + publish toggle) + `/admin/gallery/[id]`
+  (photo/video upload from phone or PC, bilingual
+  captions, single cover, sort order), `/admin/users`
+  (search + role filter, role checkboxes, own Super
+  Admin role locked), `/admin/audit-logs` (filters +
+  old -> new values), `/admin/messages` (inbox, mark
+  read / resolved). All six nav items are enabled.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 

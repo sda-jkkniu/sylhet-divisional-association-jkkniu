@@ -149,6 +149,12 @@ class User(Base, UUIDMixin, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default="true", nullable=False
     )
+    # Phase 15 Step 1: accounts created with a one-time temporary
+    # password (membership approval) must change it on first login.
+    # Defaults to false — existing accounts are unaffected.
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Brute-force protection (Phase 8 Step 1): count failed logins
