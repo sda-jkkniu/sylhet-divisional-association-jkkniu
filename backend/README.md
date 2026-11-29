@@ -32,7 +32,7 @@ uvicorn app.main:app --reload --port 8000
 ## Tests & lint
 
 ```bash
-.venv/bin/python -m pytest -v   # 14 tests: health, CORS, security, models
+.venv/bin/python -m pytest -v   # 17 tests: health, CORS, security, models, seed
 .venv/bin/ruff check app tests conftest.py alembic
 .venv/bin/ruff format --check app tests conftest.py alembic
 ```
@@ -55,6 +55,20 @@ real database connection (`pg_ctlcluster 16 main start`).
 .venv/bin/alembic downgrade base    # roll everything back
 .venv/bin/alembic check             # models vs database in sync?
 ```
+
+## Seed data (Phase 7 Step 2)
+
+```bash
+.venv/bin/alembic upgrade head
+.venv/bin/python -m scripts.seed    # idempotent — safe to run twice
+```
+
+Seeds 4 districts, 4 starter departments, 9 roles + 22 permissions
+(90 role-permission assignments), and `[MOCK]`-marked sample
+students, memberships, committee, notice, news, event and gallery
+rows. No users are seeded — admin accounts arrive in Phase 8.
+Tests use a throwaway `sda_test` database (the dev DB user needs
+CREATEDB for that, local dev only).
 
 ## Project layout
 
