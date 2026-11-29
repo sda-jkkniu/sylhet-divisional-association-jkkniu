@@ -42,6 +42,7 @@ from app.db.models.content import (
     EventRegistration,
     EventStatus,
     GalleryAlbum,
+    GalleryAlbumStatus,
     GalleryMedia,
     News,
     Notice,
@@ -253,7 +254,11 @@ def get_home(db: Session = Depends(get_db)) -> dict:
     notices = (
         db.query(Notice)
         .filter(Notice.status == ContentStatus.PUBLISHED)
-        .order_by(Notice.published_at.desc().nulls_last(), Notice.created_at.desc())
+        .order_by(
+            Notice.is_pinned.desc(),
+            Notice.published_at.desc().nulls_last(),
+            Notice.created_at.desc(),
+        )
         .limit(5)
         .all()
     )
@@ -284,6 +289,7 @@ def get_home(db: Session = Depends(get_db)) -> dict:
     gallery_preview = (
         db.query(GalleryMedia)
         .join(GalleryAlbum, GalleryAlbum.id == GalleryMedia.album_id)
+        .filter(GalleryAlbum.status == GalleryAlbumStatus.PUBLISHED)
         .order_by(GalleryMedia.is_cover.desc(), GalleryMedia.sort_order.asc())
         .limit(4)
         .all()
@@ -335,7 +341,9 @@ def list_notices(
     total = query.count()
     rows = (
         query.order_by(
-            Notice.published_at.desc().nulls_last(), Notice.created_at.desc()
+            Notice.is_pinned.desc(),
+            Notice.published_at.desc().nulls_last(),
+            Notice.created_at.desc(),
         )
         .limit(limit)
         .offset(offset)
@@ -509,9 +517,11 @@ def list_albums(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Gallery albums with a cover photo and media count."""
+    """Published gallery albums with a cover photo and media count."""
     limit = _clamp_limit(limit)
-    query = db.query(GalleryAlbum)
+    query = db.query(GalleryAlbum).filter(
+        GalleryAlbum.status == GalleryAlbumStatus.PUBLISHED
+    )
     total = query.count()
     rows = (
         query.order_by(GalleryAlbum.created_at.desc()).limit(limit).offset(offset).all()
@@ -531,6 +541,7 @@ def list_albums(
                 "title": album.title,
                 "title_bn": album.title_bn,
                 "description": album.description,
+                "status": album.status.value,
                 "cover_file_url": cover.file_url if cover else None,
                 "media_count": len(media),
             }
@@ -540,8 +551,15 @@ def list_albums(
 
 @router.get("/gallery/albums/{album_id}")
 def get_album(album_id: UUID, db: Session = Depends(get_db)) -> dict:
-    """One album with all its media, covers first."""
-    album = db.query(GalleryAlbum).filter(GalleryAlbum.id == album_id).first()
+    """One published album with all its media, covers first."""
+    album = (
+        db.query(GalleryAlbum)
+        .filter(
+            GalleryAlbum.id == album_id,
+            GalleryAlbum.status == GalleryAlbumStatus.PUBLISHED,
+        )
+        .first()
+    )
     if album is None:
         raise HTTPException(status_code=404, detail="Album not found.")
     media = (
@@ -555,12 +573,15 @@ def get_album(album_id: UUID, db: Session = Depends(get_db)) -> dict:
         "title": album.title,
         "title_bn": album.title_bn,
         "description": album.description,
+        "status": album.status.value,
         "media": [
             {
                 "id": item.id,
                 "media_type": item.media_type.value,
                 "file_url": item.file_url,
                 "caption": item.caption,
+                "caption_en": item.caption,
+                "caption_bn": item.caption_bn,
                 "is_cover": item.is_cover,
                 "sort_order": item.sort_order,
             }

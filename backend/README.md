@@ -432,6 +432,28 @@ real database connection (`pg_ctlcluster 16 main start`).
 - New columns (migration `63a159d09c7e`): `status`
   (draft/published, existing albums backfilled as
   published) on gallery albums, `caption_bn` on media.
+
+## Content RBAC, public sync & audit (Phase 14 Step 3)
+
+- RBAC matrix verified over every write endpoint:
+  notices/news (create, edit, delete, PDF attachment,
+  cover upload) — Super Admin, President, General
+  Secretary, Website Operations Coordinator, Content
+  Editor only; gallery (albums + media) — Super Admin,
+  Website Operations Coordinator, Content Editor only
+  (President and General Secretary get 403 on gallery
+  writes). Member gets 403 everywhere, unauthenticated
+  401; Technical Team may read notices/news.
+- Public sync: `/public/notices`, `/public/news`,
+  `/public/gallery/albums` and `/public/home` show
+  `published` content only (draft and archived hidden,
+  detail 404). Pinned notices sort first on the public
+  list and the homepage. The home gallery preview and
+  the public album list/detail take media only from
+  published albums.
+- Audit trail verified: notice/news/gallery creation,
+  status changes (draft -> published old -> new), title
+  and caption edits, cover flips and media uploads.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
