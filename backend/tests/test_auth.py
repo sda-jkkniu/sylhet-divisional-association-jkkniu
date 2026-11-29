@@ -283,7 +283,8 @@ def test_rbac_president_matrix(client, db):
     make_user_with_role(db, "president", "president@example.invalid")
     assert login(client, email="president@example.invalid").status_code == 200
     assert client.get("/api/v1/students").status_code == 200
-    assert client.get("/api/v1/memberships").status_code == 501
+    # President has memberships.view — the real list now answers 200.
+    assert client.get("/api/v1/memberships").status_code == 200
     assert client.get("/api/v1/committees").status_code == 501
 
 

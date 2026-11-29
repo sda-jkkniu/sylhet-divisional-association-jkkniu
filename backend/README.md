@@ -185,6 +185,45 @@ real database connection (`pg_ctlcluster 16 main start`).
   and one student per account (unique `users.student_id`,
   migration `1b2085fd15d6`); conflicts answer 409; audited as
   `students.user_linked`.
+
+## Membership API (Phase 11 Step 2)
+
+- `POST /memberships/apply` — public, no login (FR-MEM-02).
+  Multipart form: student fields (full_name, department_code,
+  session, district_name, upazila, university_student_id, phone,
+  email, addresses, status) + two mandatory documents
+  (`student_id_document`, `address_proof_document`, <=5 MB each,
+  PDF/JPG/PNG/WebP). Creates the student when new (or links the
+  existing one by student ID), a pending membership with
+  application ID `SDA-YYYY-NNNN`, both documents, a
+  `MembershipHistory` row and a `memberships.applied` audit row.
+  A second live (pending / under review / active) application
+  for the same student answers 409. Rate-limited to 5
+  applications per hour per IP (`app/core/rate_limit.py`,
+  per-process in-memory). Documents are stored under
+  `backend/uploads/memberships/<membership-id>/` — private,
+  never served as static files (the folder is gitignored and
+  excluded from batch pushes).
+- `GET /memberships` / `GET /memberships/{id}`
+  (`memberships.view`) — list (status filter, search by
+  application ID / membership number / name / student ID) and
+  detail with documents and status history.
+- `POST /memberships/{id}/under-review`
+  (`memberships.review`) — pending -> under review.
+- `POST /memberships/{id}/approve` (`memberships.review`) —
+  pending/under review -> active. Assigns Membership ID
+  `SDA-M-YYYY-NNNN` (migration `52e48685d13c`), a 1-year term
+  (`valid_from` now, `valid_until` +365 days), creates or links
+  the student's User account, grants the `Member` role and
+  returns a one-time temporary password exactly once in the
+  response — never stored plain, never logged, never in any
+  audit row. A student without an email cannot be approved (400).
+- `POST /memberships/{id}/reject` (`memberships.review`) —
+  pending/under review -> rejected; `{"reason": "..."}` is
+  mandatory. A rejected student may apply again.
+- `GET /memberships/{id}/documents/{document_id}`
+  (`memberships.review` only) — downloads one private document.
+  Every status change writes `MembershipHistory` + audit.
 - Departments are reference data in `scripts/seed.py` — adding a
   department later needs no code change, only a seed entry.
 
