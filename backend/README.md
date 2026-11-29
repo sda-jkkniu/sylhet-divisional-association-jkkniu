@@ -12,6 +12,7 @@ Association Management System.
 - **D5:** CORS (from `ALLOWED_ORIGINS`), security headers, 10 MB request limit
 - **D6:** Versioned API structure (`app/api/v1/`, standard error format)
 - **D7:** Automated tests (`tests/`, `pytest`) and lint/format (`ruff`)
+- **Phase 7 Step 1:** Database models (`app/db/models/`, 21 tables) + Alembic
 
 ## Setup (Cloud Workspace / local development)
 
@@ -31,13 +32,75 @@ uvicorn app.main:app --reload --port 8000
 ## Tests & lint
 
 ```bash
-.venv/bin/python -m pytest -v   # 11 tests: health, CORS, security
-.venv/bin/ruff check app tests conftest.py
-.venv/bin/ruff format --check app tests conftest.py
+.venv/bin/python -m pytest -v   # 17 tests: health, CORS, security, models, seed
+.venv/bin/ruff check app tests conftest.py alembic
+.venv/bin/ruff format --check app tests conftest.py alembic
 ```
 
 PostgreSQL must be running locally for the health test that checks a
 real database connection (`pg_ctlcluster 16 main start`).
+
+## Database (Phase 7)
+
+- Models live in `app/db/models/` — 21 tables, UUID primary keys,
+  `created_at`/`updated_at` on every table.
+- The membership rule (one live membership per student) is a Partial
+  Unique Index on `memberships.student_id`, not just app code.
+- Migrations use Alembic. The URL comes from settings (`DATABASE_URL`),
+  never from `alembic.ini`.
+
+```bash
+.venv/bin/alembic revision --autogenerate -m "describe the change"
+.venv/bin/alembic upgrade head      # apply
+.venv/bin/alembic downgrade base    # roll everything back
+.venv/bin/alembic check             # models vs database in sync?
+```
+
+## Hosted database (Neon, Phase 7 Step 3)
+
+Production database: Neon PostgreSQL (Free Tier, OD-03). The
+connection string lives only in `backend/.env` as `NEON_DATABASE_URL`
+and is never committed. Use it through an env override so the local
+`DATABASE_URL` keeps working:
+
+```bash
+DATABASE_URL="$NEON_DATABASE_URL" .venv/bin/alembic upgrade head
+DATABASE_URL="$NEON_DATABASE_URL" .venv/bin/python -m scripts.seed
+```
+
+Cloud Workspace networking notes (verified 2026-11-29):
+- Direct TCP to port 5432 is intercepted by the egress proxy, so
+  connect through a local `socat` CONNECT tunnel:
+
+```bash
+socat TCP-LISTEN:15433,fork,reuseaddr \
+  PROXY:hatch-egress-proxy:<neon-host>:5432,proxyport=3128
+```
+
+  then use the same connection string with the host replaced by
+  `localhost:15433`.
+- The pooler (PgBouncer) does not support `channel_binding=require`;
+  use `channel_binding=prefer`.
+- Without SNI (connecting via localhost) Neon cannot route the
+  connection — append `&options=endpoint%3D<endpoint-id>` (the first
+  part of the Neon hostname).
+- `alembic/env.py` escapes `%` as `%%` when setting
+  `sqlalchemy.url`, because alembic.ini is read with configparser
+  interpolation.
+
+## Seed data (Phase 7 Step 2)
+
+```bash
+.venv/bin/alembic upgrade head
+.venv/bin/python -m scripts.seed    # idempotent — safe to run twice
+```
+
+Seeds 4 districts, 4 starter departments, 9 roles + 22 permissions
+(90 role-permission assignments), and `[MOCK]`-marked sample
+students, memberships, committee, notice, news, event and gallery
+rows. No users are seeded — admin accounts arrive in Phase 8.
+Tests use a throwaway `sda_test` database (the dev DB user needs
+CREATEDB for that, local dev only).
 
 ## Project layout
 
