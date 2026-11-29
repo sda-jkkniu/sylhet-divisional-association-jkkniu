@@ -7,6 +7,8 @@ Association Management System.
 
 - **D1:** FastAPI project scaffold (`app/main.py`, `app/core/`, `app/api/`, `app/db/`)
 - **D2:** Environment configuration via `pydantic-settings` (`app/core/config.py`)
+- **D3:** PostgreSQL connection via SQLAlchemy (`app/db/session.py`, `check_database()`)
+- **D4:** Health Check API (`app/api/v1/health.py`, `GET /api/v1/health`)
 
 ## Setup (Cloud Workspace / local development)
 
@@ -20,6 +22,7 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 - API root: http://localhost:8000/
+- Health check: http://localhost:8000/api/v1/health
 - Interactive docs: http://localhost:8000/docs
 
 ## Project layout
@@ -30,8 +33,9 @@ backend/
 │   ├── main.py          # FastAPI app entry point
 │   ├── core/
 │   │   └── config.py    # Settings from environment variables
-│   ├── api/             # API routers (versioned under /api/v1 — Phase 6 D6)
-│   └── db/              # Database session/engine (Phase 6 D3)
+│   ├── api/             # API routers, versioned under /api/v1
+│   │   └── v1/           # v1 routers (health — D4; more in later phases)
+│   └── db/              # Database session/engine (session.py — D3)
 ├── requirements.txt
 └── README.md
 ```
