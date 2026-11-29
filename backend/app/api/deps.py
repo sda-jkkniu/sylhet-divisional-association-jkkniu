@@ -1,18 +1,24 @@
-"""Current-user dependency (Phase 8 Step 1).
+"""Current-user and permission dependencies (Phase 8 Steps 1–2).
 
 Reads the JWT access token from the ``access_token`` httpOnly cookie
 (browser clients) or from an ``Authorization: Bearer`` header (API
 clients and tests), verifies it, and loads the user. Raises 401
 when the token is missing, invalid, expired, or the user is
 inactive.
+
+``require_permission("resource.action")`` additionally checks that
+one of the user's roles grants that permission, and raises 403
+(after writing an audit row) when it does not.
 """
 
 from fastapi import Depends, Request
 from fastapi.exceptions import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.security import decode_access_token
+from app.db.models.access import Permission, RolePermission, UserRole
 from app.db.models.identity import User
 from app.db.session import get_db
 
@@ -40,3 +46,47 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="Not authenticated.")
     return user
+
+
+def require_permission(permission_name: str):
+    """Dependency factory: require one ``resource.action`` permission.
+
+    Use as ``Depends(require_permission("students.view"))``. The
+    check runs after authentication; a denied request writes an
+    ``auth.permission_denied`` audit row and raises 403.
+    """
+
+    def _check(
+        request: Request,
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> User:
+        granted = (
+            db.query(RolePermission)
+            .join(UserRole, UserRole.role_id == RolePermission.role_id)
+            .join(Permission, Permission.id == RolePermission.permission_id)
+            .filter(
+                UserRole.user_id == current_user.id,
+                Permission.name == permission_name,
+            )
+            .first()
+        )
+        if granted is None:
+            record_audit(
+                db,
+                "auth.permission_denied",
+                user_id=current_user.id,
+                details={
+                    "permission": permission_name,
+                    "path": request.url.path,
+                },
+                ip_address=request.client.host if request.client else None,
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=403,
+                detail=f"Missing permission: {permission_name}.",
+            )
+        return current_user
+
+    return _check
