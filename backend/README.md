@@ -625,6 +625,31 @@ real database connection (`pg_ctlcluster 16 main start`).
   server default — hand-written test inserts must pass
   ``gen_random_uuid()`` for ``id`` on users/user_roles.
 
+## End-to-end & security verification (Phase 16 Step 3)
+
+- Verified live on the local DB (script kept at
+  ``~/workspace/sda-e2e/e2e-phase16.py``): (1) contact
+  POST -> inbox -> read -> resolved, with 2 audit rows;
+  (2) apply -> status lookup (no student data) -> admin
+  document review (401 unauthenticated, 200 admin) ->
+  approve (one-time temp password) -> first login
+  (``must_change_password=true``) -> password change ->
+  login with the new password, ``/account`` +
+  ``/my-events`` 200; (3) member register (201) ->
+  admin marks attended, member sees attended.
+- Security spot-checks: every admin route returns 401
+  unauthenticated and 403 for a Member
+  (``/admin/overview``, ``/admin/users``,
+  ``/admin/audit-logs``, student write routes, admin
+  membership detail); the public directory never
+  returns phone/email and hides non-consenting
+  students; public event detail shows only a
+  registration count.
+- Cleanup order matters (FKs): delete registrations,
+  membership documents/history, memberships, messages,
+  users, then the student; public applies leave
+  user-less audit rows — remove only the orphaned ones.
+
 ## Hosted database (Neon, Phase 7 Step 3)
 
 Production database: Neon PostgreSQL (Free Tier, OD-03). The
