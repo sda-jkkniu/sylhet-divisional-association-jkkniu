@@ -12,6 +12,7 @@ Association Management System.
 - **D5:** CORS (from `ALLOWED_ORIGINS`), security headers, 10 MB request limit
 - **D6:** Versioned API structure (`app/api/v1/`, standard error format)
 - **D7:** Automated tests (`tests/`, `pytest`) and lint/format (`ruff`)
+- **Phase 7 Step 1:** Database models (`app/db/models/`, 21 tables) + Alembic
 
 ## Setup (Cloud Workspace / local development)
 
@@ -31,13 +32,29 @@ uvicorn app.main:app --reload --port 8000
 ## Tests & lint
 
 ```bash
-.venv/bin/python -m pytest -v   # 11 tests: health, CORS, security
-.venv/bin/ruff check app tests conftest.py
-.venv/bin/ruff format --check app tests conftest.py
+.venv/bin/python -m pytest -v   # 14 tests: health, CORS, security, models
+.venv/bin/ruff check app tests conftest.py alembic
+.venv/bin/ruff format --check app tests conftest.py alembic
 ```
 
 PostgreSQL must be running locally for the health test that checks a
 real database connection (`pg_ctlcluster 16 main start`).
+
+## Database (Phase 7)
+
+- Models live in `app/db/models/` — 21 tables, UUID primary keys,
+  `created_at`/`updated_at` on every table.
+- The membership rule (one live membership per student) is a Partial
+  Unique Index on `memberships.student_id`, not just app code.
+- Migrations use Alembic. The URL comes from settings (`DATABASE_URL`),
+  never from `alembic.ini`.
+
+```bash
+.venv/bin/alembic revision --autogenerate -m "describe the change"
+.venv/bin/alembic upgrade head      # apply
+.venv/bin/alembic downgrade base    # roll everything back
+.venv/bin/alembic check             # models vs database in sync?
+```
 
 ## Project layout
 
