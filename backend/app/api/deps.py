@@ -9,6 +9,14 @@ inactive.
 ``require_permission("resource.action")`` additionally checks that
 one of the user's roles grants that permission, and raises 403
 (after writing an audit row) when it does not.
+
+Forced password change (Batch 1): ``get_current_user`` also
+enforces ``must_change_password``. A user with the flag set may
+only call ``GET /auth/me`` and ``POST /auth/change-password`` —
+every other protected endpoint returns 403 with the
+``password_change_required`` error code. Login, logout, refresh
+and forgot/reset password never reach this dependency, so they
+stay usable.
 """
 
 from fastapi import Depends, Request
@@ -70,6 +78,27 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.query(User).filter(User.id == payload.get("sub")).first()
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="Not authenticated.")
+    # Batch 1 — backend enforcement of the forced password change:
+    # only the endpoints needed to complete the change are allowed.
+    # The allow-list is path-based and minimal on purpose: /auth/me
+    # (so the frontend learns the flag and can redirect) and
+    # /auth/change-password (the change itself). Everything else —
+    # including every require_permission() route — gets a 403 with a
+    # machine-readable code the frontend can act on.
+    if user.must_change_password and request.url.path not in (
+        f"{settings.api_v1_prefix}/auth/me",
+        f"{settings.api_v1_prefix}/auth/change-password",
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "password_change_required",
+                "message": (
+                    "You must change your temporary password "
+                    "before using the system."
+                ),
+            },
+        )
     return user
 
 

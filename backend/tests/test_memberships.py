@@ -444,3 +444,84 @@ def test_approve_sends_approval_email(client, db, monkeypatch):
     assert resp.json()["temporary_password"] in calls[0][2]
     assert "SDA-M-2026-0001" in calls[0][2]
     assert "/login" in calls[0][2]
+
+
+# ---------------------------------------------------------------------------
+# Batch 1 — linked-account approval (BUG-1 fix)
+# ---------------------------------------------------------------------------
+
+
+def test_approve_with_linked_account_keeps_password(client, db, monkeypatch):
+    """Approving a student who already has a linked account must
+    not generate or send a temporary password: the existing
+    password and must_change_password state are preserved, and the
+    approval email explains to use the existing password (or
+    Forgot password) — it never contains "None"."""
+    calls = []
+    monkeypatch.setattr(
+        memberships_module,
+        "send_email",
+        lambda to, subject, html: calls.append((to, subject, html)) or True,
+    )
+    existing = make_user(db, email="applicant-one@example.invalid")
+    old_hash = existing.password_hash
+    resp = apply(client)
+    membership_id = resp.json()["id"]
+    # Link the existing account to the new student row (as a
+    # previous application would have).
+    student = db.query(Student).filter_by(email="applicant-one@example.invalid").one()
+    existing.student_id = student.id
+    db.commit()
+    login_as(client, db, "student_data_manager", "sdm@example.invalid")
+    resp = client.post(f"/api/v1/memberships/{membership_id}/approve")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "active"
+    assert body["temporary_password"] is None
+    assert body["user_email"] == "applicant-one@example.invalid"
+    db.refresh(existing)
+    assert existing.password_hash == old_hash
+    assert existing.must_change_password is False
+    # The old password still logs in.
+    client.cookies.clear()
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "applicant-one@example.invalid", "password": PASSWORD},
+        ).status_code
+        == 200
+    )
+    # Exactly one email, with no password in it at all.
+    assert len(calls) == 1
+    assert calls[0][0] == "applicant-one@example.invalid"
+    assert "None" not in calls[0][2]
+    assert "temporary password" not in calls[0][2].lower()
+    assert "SDA-M-2026-0001" in calls[0][2]
+    assert "/forgot-password" in calls[0][2]
+
+
+def test_approve_reused_unlinked_account_gets_fresh_password(client, db):
+    """Phase 15 Step 1 fix (previously untested): an existing
+    account with the same email but no student link gets a fresh
+    one-time password at approval."""
+    existing = make_user(db, email="applicant-one@example.invalid")
+    old_hash = existing.password_hash
+    resp = apply(client)
+    membership_id = resp.json()["id"]
+    login_as(client, db, "student_data_manager", "sdm@example.invalid")
+    resp = client.post(f"/api/v1/memberships/{membership_id}/approve")
+    assert resp.status_code == 200, resp.text
+    temp_password = resp.json()["temporary_password"]
+    assert temp_password and len(temp_password) >= 16
+    db.refresh(existing)
+    assert existing.password_hash != old_hash
+    assert existing.student_id is not None
+    assert existing.must_change_password is True
+    client.cookies.clear()
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "applicant-one@example.invalid", "password": temp_password},
+        ).status_code
+        == 200
+    )

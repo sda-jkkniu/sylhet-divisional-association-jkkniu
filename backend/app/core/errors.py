@@ -39,7 +39,22 @@ def error_body(code: str, message: str, details=None) -> dict:
 async def http_exception_handler(
     request: Request, exc: StarletteHTTPException
 ) -> JSONResponse:
-    """Handle HTTP errors (404, 405, ...) in the standard format."""
+    """Handle HTTP errors (404, 405, ...) in the standard format.
+
+    A ``dict`` detail with a ``code`` key (Batch 1: the
+    ``password_change_required`` 403 from ``deps.py``) overrides the
+    status-derived code, so callers can distinguish it. Plain string
+    details behave exactly as before.
+    """
+    if isinstance(exc.detail, dict) and "code" in exc.detail:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=error_body(
+                str(exc.detail["code"]),
+                str(exc.detail.get("message", exc.detail["code"])),
+                details=exc.detail.get("details"),
+            ),
+        )
     code = _STATUS_CODES.get(exc.status_code, "http_error")
     message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
     return JSONResponse(

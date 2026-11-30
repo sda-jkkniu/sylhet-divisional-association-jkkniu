@@ -6,7 +6,7 @@ auth endpoints from Phase 8. Cookies are httpOnly and travel via
 localStorage or in JavaScript state.
  */
 
-import { apiFetch } from "./client";
+import { apiFetch, AUTH_REFRESH_PATH } from "./client";
 
 export interface AuthUser {
   id: string;
@@ -33,6 +33,16 @@ export function loginApi(
 
 export function logoutApi(): Promise<{ message: string }> {
   return apiFetch<{ message: string }>("/api/v1/auth/logout", {
+    method: "POST",
+  });
+}
+
+/** Rotate the refresh token (Batch 1). Goes through apiFetch, which
+ * never retries auth endpoints — a 401 here means the session is
+ * really dead. The automatic 401 → refresh → retry flow lives in
+ * client.ts and calls the same endpoint directly. */
+export function refreshApi(): Promise<{ detail: string }> {
+  return apiFetch<{ detail: string }>(AUTH_REFRESH_PATH, {
     method: "POST",
   });
 }

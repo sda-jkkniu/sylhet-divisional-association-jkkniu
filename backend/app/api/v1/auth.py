@@ -15,6 +15,14 @@
 Brute-force protection (Phase 2 decision): 5 failed logins inside
 15 minutes lock the account for 15 minutes. Every auth event is
 written to ``audit_logs``.
+
+Batch 1 — IP / per-email rate limits (in-memory, see
+``app/core/rate_limit.py`` for the store's documented limits):
+login is limited per IP, forgot-password per email and per IP,
+reset-password per IP. The limits are deliberately generous —
+many students share one campus NAT address — so the per-account
+lockout above stays the main defence against password guessing.
+The constants are module-level so tests can monkeypatch them.
 """
 
 from __future__ import annotations
@@ -32,6 +40,7 @@ from app.api.deps import get_current_user
 from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.email import password_reset_email, send_email
+from app.core.rate_limit import check_rate_limit
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -52,6 +61,18 @@ settings = get_settings()
 ACCESS_COOKIE = "access_token"
 REFRESH_COOKIE = "refresh_token"
 REFRESH_PATH = f"{settings.api_v1_prefix}/auth"
+
+# Batch 1 — rate-limit budgets (see module docstring). Generous on
+# purpose: shared campus NAT addresses mean many real users arrive
+# from one IP. Tests monkeypatch these to small values.
+LOGIN_IP_RATE_LIMIT = 30
+LOGIN_IP_RATE_WINDOW_SECONDS = 15 * 60
+FORGOT_PASSWORD_EMAIL_RATE_LIMIT = 5
+FORGOT_PASSWORD_EMAIL_RATE_WINDOW_SECONDS = 60 * 60
+FORGOT_PASSWORD_IP_RATE_LIMIT = 20
+FORGOT_PASSWORD_IP_RATE_WINDOW_SECONDS = 60 * 60
+RESET_PASSWORD_IP_RATE_LIMIT = 20
+RESET_PASSWORD_IP_RATE_WINDOW_SECONDS = 60 * 60
 
 
 class LoginRequest(BaseModel):
@@ -220,6 +241,14 @@ def login(
     db: Session = Depends(get_db),
 ):
     """Log in with email + password; sets the auth cookies."""
+    # Batch 1: per-IP rate limit, checked before the user lookup so
+    # a flood against many accounts is throttled early. The
+    # per-account lockout below still applies on top of this.
+    ip = _client_ip(request)
+    if ip is not None:
+        check_rate_limit(
+            f"login-ip:{ip}", LOGIN_IP_RATE_LIMIT, LOGIN_IP_RATE_WINDOW_SECONDS
+        )
     now = _now()
     user = (
         db.query(User)
@@ -362,11 +391,26 @@ def forgot_password(
     manually — in production it must be delivered by email instead
     (Phase 17); the endpoint never returns it there.
     """
-    user = (
-        db.query(User)
-        .filter(func.lower(User.email) == payload.email.strip().lower())
-        .first()
+    # Batch 1: rate limits, checked before the user lookup. The
+    # per-email limit stops one address from being flooded with
+    # reset emails (each request sends a real email and invalidates
+    # the previous token); the per-IP limit stops mass requests
+    # across many addresses. Both apply even for unknown emails, so
+    # the 429 never reveals whether an account exists.
+    email_norm = payload.email.strip().lower()
+    check_rate_limit(
+        f"forgot-password-email:{email_norm}",
+        FORGOT_PASSWORD_EMAIL_RATE_LIMIT,
+        FORGOT_PASSWORD_EMAIL_RATE_WINDOW_SECONDS,
     )
+    ip = _client_ip(request)
+    if ip is not None:
+        check_rate_limit(
+            f"forgot-password-ip:{ip}",
+            FORGOT_PASSWORD_IP_RATE_LIMIT,
+            FORGOT_PASSWORD_IP_RATE_WINDOW_SECONDS,
+        )
+    user = db.query(User).filter(func.lower(User.email) == email_norm).first()
     message = (
         "If an account exists for this email, " "a password reset link has been sent."
     )
@@ -420,6 +464,16 @@ def reset_password(
     reset also revokes every refresh token, so all other sessions
     must log in again.
     """
+    # Batch 1: per-IP rate limit on token submissions. The token
+    # itself has ~384 bits of entropy, so this is about DB load,
+    # not guessing — but an unlimited endpoint is still a bad idea.
+    ip = _client_ip(request)
+    if ip is not None:
+        check_rate_limit(
+            f"reset-password-ip:{ip}",
+            RESET_PASSWORD_IP_RATE_LIMIT,
+            RESET_PASSWORD_IP_RATE_WINDOW_SECONDS,
+        )
     now = _now()
     row = (
         db.query(PasswordResetToken)

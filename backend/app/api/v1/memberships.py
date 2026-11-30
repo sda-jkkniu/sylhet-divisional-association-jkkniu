@@ -75,7 +75,7 @@ from app.api.v1.students import (
 )
 from app.core.audit import record_audit
 from app.core.config import get_settings
-from app.core.email import approval_email, send_email
+from app.core.email import approval_email, approval_email_existing_account, send_email
 from app.core.rate_limit import check_rate_limit
 from app.core.security import hash_password
 from app.core.uploads import save_upload, signed_private_url
@@ -640,6 +640,12 @@ def approve_membership(
     The temporary password is returned exactly once, in this
     response only. It is never stored in plain text, never logged
     and never written to any audit row.
+
+    When the student already has a linked account (Batch 1), no
+    new password is generated or sent: the existing password and
+    ``must_change_password`` state are preserved, and the member
+    gets a separate email telling them to log in with their
+    existing password (or use Forgot password).
     """
     membership = _get_membership_or_404(db, membership_id)
     if membership.status not in (
@@ -683,6 +689,9 @@ def approve_membership(
         )
     temp_password = None
     user = student.user_account
+    # A linked account keeps its password (Batch 1): the flag
+    # decides which approval email is sent below.
+    linked_account = user is not None
     if user is None:
         existing = (
             db.query(User)
@@ -744,18 +753,32 @@ def approve_membership(
     )
     db.commit()
     db.refresh(membership)
-    # Best-effort approval email (never fails the approval): the
-    # member gets the one-time password + login link by email too.
+    # Best-effort approval email (never fails the approval).
+    # Linked account: no new password exists, so the member gets a
+    # separate email explaining to use their existing password (or
+    # Forgot password). New / reused-unlinked account: the member
+    # gets the one-time password + login link by email too.
     # Without a Resend key this logs a warning and sends nothing.
-    send_email(
-        user.email,
-        *approval_email(
-            name=student.full_name,
-            membership_number=membership.membership_number or "",
-            temp_password=temp_password,
-            login_url=f"{settings.frontend_url}/login",
-        ),
-    )
+    if linked_account:
+        send_email(
+            user.email,
+            *approval_email_existing_account(
+                name=student.full_name,
+                membership_number=membership.membership_number or "",
+                login_url=f"{settings.frontend_url}/login",
+                reset_url=f"{settings.frontend_url}/forgot-password",
+            ),
+        )
+    else:
+        send_email(
+            user.email,
+            *approval_email(
+                name=student.full_name,
+                membership_number=membership.membership_number or "",
+                temp_password=temp_password,
+                login_url=f"{settings.frontend_url}/login",
+            ),
+        )
     result = _membership_out(membership, db, detail=True)
     result["temporary_password"] = temp_password
     result["user_email"] = user.email

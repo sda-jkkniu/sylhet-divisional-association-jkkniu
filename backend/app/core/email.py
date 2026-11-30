@@ -1,9 +1,10 @@
 """Email delivery via Resend (Phase 17 Step 1).
 
-Two transactional emails, each bilingual (Bangla first, then
-English) in a single message: the membership-approval email
-with the one-time temporary password and login link, and the
-password-reset email with the reset link.
+Three transactional emails, each bilingual (Bangla first, then
+English) in a single message: the membership-approval email with
+the one-time temporary password and login link, the approval email
+for a student who already has a linked account (no password in
+it — Batch 1), and the password-reset email with the reset link.
 
 Sending is best-effort and never raises: when no Resend API
 key is configured (development, tests) the call logs a warning
@@ -77,6 +78,37 @@ number is: <strong>{membership_number}</strong></p>
 <p>Log in here: <a href="{login_url}">{login_url}</a></p>
 <p>You will be asked to change your password at first login.
 Do not share the temporary password with anyone.</p>
+<p>— Sylhet Divisional Association, JKKNIU</p>"""
+    return subject, html
+
+
+def approval_email_existing_account(
+    *, name: str, membership_number: str, login_url: str, reset_url: str
+) -> tuple[str, str]:
+    """Subject + bilingual HTML for an approval on a linked account.
+
+    No new password is created for these members — the email must
+    never contain a password (Batch 1 fix: the old code passed
+    ``None`` as the temporary password here, so the email literally
+    said "None"). It tells the member to log in with the password
+    they already have, and points at Forgot password if forgotten.
+    """
+    subject = f"SDA সদস্যপদ অনুমোদিত — Membership Approved ({membership_number})"
+    html = f"""<p>প্রিয় {name},</p>
+<p>আপনার সদস্যপদ আবেদন অনুমোদিত হয়েছে। আপনার সদস্যপদ নম্বর:
+<strong>{membership_number}</strong></p>
+<p>আপনার আগের অ্যাকাউন্টটি এখনো চালু আছে — একই পাসওয়ার্ড দিয়ে
+লগইন করুন: <a href="{login_url}">{login_url}</a></p>
+<p>পাসওয়ার্ড ভুলে গেলে এখান থেকে রিসেট করুন:
+<a href="{reset_url}">{reset_url}</a></p>
+<hr>
+<p>Dear {name},</p>
+<p>Your membership application has been approved. Your membership
+number is: <strong>{membership_number}</strong></p>
+<p>Your existing account still works — log in with your current
+password here: <a href="{login_url}">{login_url}</a></p>
+<p>If you forgot your password, reset it here:
+<a href="{reset_url}">{reset_url}</a></p>
 <p>— Sylhet Divisional Association, JKKNIU</p>"""
     return subject, html
 
