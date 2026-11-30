@@ -15,6 +15,7 @@ from sqlalchemy.pool import NullPool
 
 import app.db.models  # noqa: F401  (registers models with Base.metadata)
 from app.core.config import get_settings
+from app.core.rate_limit import reset_rate_limits
 from app.core.security import hash_password, hash_token, verify_password
 from app.db.base import Base
 from app.db.models.access import Permission, Role, RolePermission, UserRole
@@ -48,6 +49,7 @@ def engine():
 @pytest.fixture()
 def db(engine):
     """A fresh session per test; tables emptied before each test."""
+    reset_rate_limits()
     session = Session(engine)
     # user_roles first — it references users.
     session.execute(text("DELETE FROM user_roles"))
@@ -428,3 +430,101 @@ def test_forgot_password_sends_reset_email(client, db, monkeypatch):
     assert calls[0][0] == "test@example.invalid"
     assert "/reset-password?token=" in calls[0][2]
     assert "reset_token" in resp.json()
+
+
+# ---------------------------------------------------------------------------
+# Batch 1 — forced password change, rate limits
+# ---------------------------------------------------------------------------
+
+
+def test_must_change_password_blocks_protected_endpoints(client, db):
+    """A user with must_change_password=true may only call /auth/me
+    and /auth/change-password; other protected endpoints get 403
+    with the password_change_required code."""
+    user = make_user_with_role(db, "member", "member@example.invalid")
+    user.must_change_password = True
+    db.commit()
+    assert login(client, email="member@example.invalid").status_code == 200
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200, me.text
+    assert me.json()["user"]["must_change_password"] is True
+    blocked = client.get("/api/v1/students")
+    assert blocked.status_code == 403, blocked.text
+    assert blocked.json()["error"]["code"] == "password_change_required"
+    changed = client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": PASSWORD, "new_password": "NewSecret1"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert client.get("/api/v1/students").status_code == 200
+
+
+def test_login_rate_limit(client, db, monkeypatch):
+    """Too many login attempts from one IP get a 429."""
+    from app.api.v1 import auth as auth_module
+
+    monkeypatch.setattr(auth_module, "LOGIN_IP_RATE_LIMIT", 3)
+    make_user(db)
+    for _ in range(3):
+        assert login(client, password="WrongPassword").status_code == 401
+    limited = login(client)
+    assert limited.status_code == 429, limited.text
+    assert limited.json()["error"]["code"] == "too_many_requests"
+
+
+def test_forgot_password_rate_limit(client, db, monkeypatch):
+    """Repeated forgot-password requests for one email get a 429 —
+    and no further reset email is sent."""
+    from app.api.v1 import auth as auth_module
+
+    monkeypatch.setattr(auth_module, "FORGOT_PASSWORD_EMAIL_RATE_LIMIT", 2)
+    make_user(db)
+    calls = []
+    monkeypatch.setattr(
+        auth_module,
+        "send_email",
+        lambda to, subject, html: calls.append((to, subject, html)) or True,
+    )
+    for _ in range(2):
+        resp = client.post(
+            "/api/v1/auth/forgot-password", json={"email": "test@example.invalid"}
+        )
+        assert resp.status_code == 200, resp.text
+    limited = client.post(
+        "/api/v1/auth/forgot-password", json={"email": "test@example.invalid"}
+    )
+    assert limited.status_code == 429, limited.text
+    assert limited.json()["error"]["code"] == "too_many_requests"
+    assert len(calls) == 2
+
+
+def test_reset_password_rate_limit(client, db, monkeypatch):
+    """Too many reset-password submissions from one IP get a 429."""
+    from app.api.v1 import auth as auth_module
+
+    monkeypatch.setattr(auth_module, "RESET_PASSWORD_IP_RATE_LIMIT", 2)
+    for _ in range(2):
+        resp = client.post(
+            "/api/v1/auth/reset-password",
+            json={"token": "a" * 64, "new_password": "ResetPass1"},
+        )
+        assert resp.status_code == 400, resp.text
+    limited = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": "a" * 64, "new_password": "ResetPass1"},
+    )
+    assert limited.status_code == 429, limited.text
+    assert limited.json()["error"]["code"] == "too_many_requests"
+
+
+def test_forgot_password_production_hides_reset_token(client, db, monkeypatch):
+    """In production the reset token is never in the response."""
+    from app.api.v1 import auth as auth_module
+
+    make_user(db)
+    monkeypatch.setattr(auth_module.settings, "environment", "production")
+    resp = client.post(
+        "/api/v1/auth/forgot-password", json={"email": "test@example.invalid"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert "reset_token" not in resp.json()

@@ -2,9 +2,17 @@
 
 One dict, one lock: ``key -> [timestamps]``. A sliding window
 keeps at most ``limit`` hits per ``window_seconds``; anything more
-answers 429. This is per-process by design — good enough for the
-MVP's single-process dev server; a shared store arrives with the
-production deployment (Phase 17).
+answers 429. This is per-process by design.
+
+Limitations (Batch 1, documented by owner decision — no Redis, no
+new table): counters reset on every restart/deploy, and they are
+NOT shared across instances. On Render's free plan the service
+runs a single instance, so this is correct for the MVP; if the
+service ever scales to several instances, a shared store (Redis
+or a database table) becomes necessary. The limiter also trusts
+``request.client.host`` — which is only the real client IP once
+Uvicorn runs with --proxy-headers and a trusted proxy list (see
+backend/Dockerfile, Batch 1).
 
 Tests reset the store between cases via :func:`reset_rate_limits`.
 """

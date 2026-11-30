@@ -21,20 +21,78 @@ export class ApiError extends Error {
   }
 }
 
+/** Path of the refresh endpoint. Auth endpoints never trigger a
+ * refresh retry (their 401s are meaningful as-is), and the refresh
+ * call itself goes through this same constant. */
+export const AUTH_REFRESH_PATH = "/api/v1/auth/refresh";
+const AUTH_PREFIX = "/api/v1/auth";
+
+/** Single-flight refresh (Batch 1): at most one refresh request is
+ * in flight per tab; concurrent 401s share it instead of each
+ * firing their own refresh (which would look like token reuse and
+ * revoke every token of the user).
+ *
+ * Known limitation: the single flight is per tab only. Two tabs
+ * refreshing at the same moment can still race — one tab's token
+ * is then seen as reused and all of the user's tokens are revoked.
+ * That is the backend's reuse detection working as designed; the
+ * user simply logs in again. */
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function refreshSession(): Promise<boolean> {
+  if (refreshInFlight === null) {
+    refreshInFlight = (async () => {
+      try {
+        const response = await fetch(`${API_URL}${AUTH_REFRESH_PATH}`, {
+          method: "POST",
+          credentials: "include",
+        });
+        return response.ok;
+      } catch {
+        return false;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+/** Run one request; on a 401 from a non-auth endpoint, silently
+ * refresh once and retry the original request exactly once — never
+ * more, so a bad refresh cannot loop forever. Returns the response
+ * the caller should read. Uploads (FormData) are deliberately
+ * excluded — a retry would re-send the body — so only apiFetch and
+ * apiDownload use this. */
+async function fetchWithRefresh(
+  doFetch: () => Promise<Response>,
+  path: string,
+): Promise<Response> {
+  const first = await doFetch();
+  if (first.status !== 401 || path.startsWith(AUTH_PREFIX)) return first;
+  const refreshed = await refreshSession();
+  if (!refreshed) return first;
+  return doFetch();
+}
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, {
-      ...init,
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        ...(init.headers ?? {}),
-      },
-    });
+    response = await fetchWithRefresh(
+      () =>
+        fetch(`${API_URL}${path}`, {
+          ...init,
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            ...(init.headers ?? {}),
+          },
+        }),
+      path,
+    );
   } catch {
     // Backend unreachable (server down, wrong URL, no network).
     throw new ApiError(0, "network_error", "Network error.");
@@ -58,7 +116,10 @@ export async function apiFetch<T>(
 }
 
 /**POST a multipart form (file uploads). No JSON Content-Type —
-the browser sets the multipart boundary itself. */
+the browser sets the multipart boundary itself.
+No refresh retry here (Batch 1): a retry would re-send the
+FormData body, so a 401 surfaces as an error and the user logs
+in again — uploads are rare admin actions, not background reads. */
 export async function apiUploadFile<T>(
   path: string,
   formData: FormData,
@@ -95,7 +156,10 @@ export async function apiUploadFile<T>(
 export async function apiDownload(path: string): Promise<Blob> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, { credentials: "include" });
+    response = await fetchWithRefresh(
+      () => fetch(`${API_URL}${path}`, { credentials: "include" }),
+      path,
+    );
   } catch {
     throw new ApiError(0, "network_error", "Network error.");
   }

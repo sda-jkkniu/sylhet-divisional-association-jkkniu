@@ -346,12 +346,22 @@ export default function AdminMembershipDetailPage() {
 
       {approveStage === "done" && approved !== null ? (
         <Modal
-          title={t.admin.tempPasswordTitle}
+          title={
+            approved.temporary_password
+              ? t.admin.tempPasswordTitle
+              : t.admin.existingAccountTitle
+          }
           onClose={() => setApproveStage("none")}
         >
-          <p className="rounded-md bg-warning-light px-3 py-2 text-sm font-medium text-warning">
-            {t.admin.tempPasswordWarning}
-          </p>
+          {approved.temporary_password ? (
+            <p className="rounded-md bg-warning-light px-3 py-2 text-sm font-medium text-warning">
+              {t.admin.tempPasswordWarning}
+            </p>
+          ) : (
+            <p className="rounded-md bg-page px-3 py-2 text-sm font-medium">
+              {t.admin.existingAccountNote}
+            </p>
+          )}
           <div className="mt-4 flex flex-col gap-3 text-sm">
             <p>
               {t.admin.membershipId}:{" "}
@@ -360,12 +370,14 @@ export default function AdminMembershipDetailPage() {
             <p>
               {t.admin.email}: <strong>{approved.user_email ?? "—"}</strong>
             </p>
-            <p>
-              {t.admin.copyPassword}:{" "}
-              <code className="rounded bg-page px-2 py-1 font-mono text-base">
-                {approved.temporary_password ?? "—"}
-              </code>
-            </p>
+            {approved.temporary_password ? (
+              <p>
+                {t.admin.copyPassword}:{" "}
+                <code className="rounded bg-page px-2 py-1 font-mono text-base">
+                  {approved.temporary_password}
+                </code>
+              </p>
+            ) : null}
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {approved.temporary_password ? (

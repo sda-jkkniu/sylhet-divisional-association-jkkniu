@@ -182,6 +182,9 @@ export const dictionary = {
       tempPasswordTitle: "অস্থায়ী পাসওয়ার্ড — এখনই কপি করুন",
       tempPasswordWarning:
         "এই পাসওয়ার্ডটি শুধু একবারই দেখানো হবে। এখনই কপি করে শিক্ষার্থীকে নিরাপদে পাঠান — পরে আর দেখা যাবে না। প্রথম লগইনে পাসওয়ার্ড পরিবর্তন করতে হবে।",
+      existingAccountTitle: "আগের অ্যাকাউন্ট আছে — নতুন পাসওয়ার্ড দেওয়া হয়নি",
+      existingAccountNote:
+        "এই শিক্ষার্থীর আগেই একটি অ্যাকাউন্ট ছিল। আগের পাসওয়ার্ডই চলবে — নতুন অস্থায়ী পাসওয়ার্ড তৈরি হয়নি। শিক্ষার্থীকে জানান; পাসওয়ার্ড ভুলে গেলে সে Forgot password ব্যবহার করতে পারবে।",
       copyPassword: "পাসওয়ার্ড কপি করুন",
       copyMembershipId: "সদস্যপদ আইডি কপি করুন",
       copied: "কপি হয়েছে",
@@ -704,6 +707,9 @@ export const dictionary = {
       tempPasswordTitle: "Temporary password — copy it now",
       tempPasswordWarning:
         "This password is shown only once. Copy it now and send it to the student securely — it will never be shown again. The student must change it on first login.",
+      existingAccountTitle: "Existing account — no new password issued",
+      existingAccountNote:
+        "This student already had an account. Their existing password still works — no new temporary password was created. Let the student know; if they forgot the password, they can use Forgot password.",
       copyPassword: "Copy password",
       copyMembershipId: "Copy membership ID",
       copied: "Copied",
